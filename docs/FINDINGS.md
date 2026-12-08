@@ -243,6 +243,101 @@ UTF-16LE bytes of the displayed text, using `scripts/search_bytes.py`
 range byte-by-byte produces too much output to read line by line).
 Status: in progress as of this writing, no confirmed hit yet.
 
+## Live code-patch test #2 (non-boot-only function)
+
+Unlike the first live-code patch test (`0x11d7f5020`, inside the BDF
+tokenizer, which only runs once at boot and so showed no observable
+effect by construction), this one targeted a branch inside
+`0x11d7f5670` -- the larger glyph-rendering function described above,
+which is on the live text-draw path (called whenever glyphs are
+rendered, not just at boot).
+
+- **Target**: `0x11d7f56f4`, `cbnz w2, #0x11d7f5754` -- looks like a
+  cache-hit/fast-path check feeding off the per-character lookup table
+  at `[x28+0x30]` (see disassembly above: `x21 = *(x0)`, i.e. the big
+  UI-context pointer is loaded from this function's own first argument,
+  not a fixed global -- so it's **not** reachable from a static anchor
+  address without also finding this function's caller, which would need
+  the same brute-force BL-scan we've already ruled out as impractical
+  elsewhere).
+- **Raw bytes** at `0x11d7f56f0`: `22 d8 60 b8 02 03 00 35`. The CBNZ
+  opcode's top byte (`0x35`) sits in the halfword at `0x11d7f56f6`
+  (value `0x3500`). CBZ's equivalent top byte is `0x34` -- same
+  single-bit-flip technique as the first patch test.
+- **Patch applied**: `0x11d7f56f6`: `0x3500` -> `0x3400` (CBNZ -> CBZ,
+  inverting this branch's condition). Confirmed MATCH on write and on
+  read-back.
+- **Observed**: no visible on-screen difference while navigating menus
+  afterward.
+- **Restored**: `0x11d7f56f6`: `0x3400` -> `0x3500`. Confirmed MATCH.
+- **Interpretation**: a clean negative result, not a failed patch --
+  the write/read-back round-trip confirmed the flip took. Most likely
+  this specific branch only matters for a code path (e.g. a particular
+  cache-miss case, or a glyph/character range) that wasn't actually
+  exercised by whatever was on screen during the test. Doesn't rule out
+  this function as a future target; just rules out this one condition
+  as a quick win.
+
+A second flip was tried right next to it, same methodology:
+
+- **Target**: `0x11d7f56e8`, `cbz w0, #0x11d7f56f8` (the lookup-table
+  null-check immediately feeding the branch above). Raw bytes `80 00 00
+  34`; top opcode byte `0x34` (CBZ) sits in the halfword at
+  `0x11d7f56ea` (value `0x3400`).
+- **Patch applied**: `0x11d7f56ea`: `0x3400` -> `0x3500` (CBZ -> CBNZ).
+  Confirmed MATCH on write and read-back.
+- **Observed**: again, no visible on-screen difference.
+- **Restored**: `0x11d7f56ea`: `0x3500` -> `0x3400`. Confirmed MATCH.
+- **Interpretation**: two clean patch/restore cycles on adjacent
+  branches in this same function, neither producing a visible effect.
+  Both write/read-back round trips confirmed cleanly, so the negative
+  result is real, not a tooling failure. This small lookup (indexed by
+  a byte derived from the character code, `[x28+0x30]`) is most
+  plausibly some kind of font/variant/glyph-table selection check that
+  doesn't change anything visible for the character set actually
+  exercised during these tests -- rather than keep blindly flipping
+  adjacent branches here, the better next step is to target something
+  with a more *direct*, structurally-guaranteed visual effect (e.g. the
+  hex-digit decode arithmetic itself, in the BITMAP row decoder at
+  `0x11d7f53a0`-ish, which every freshly-decoded glyph's pixel bytes
+  pass through -- though note that only affects characters not already
+  sitting in the dynamic glyph cache, so it would need a character the
+  camera hasn't rendered yet to actually show an effect).
+
+## USB channel reliability (per-attach ceiling, recovery, tooling)
+
+A session was spent characterizing the service-mode USB channel's
+reliability rather than hunting new addresses, prompted by wanting
+something stable enough to run unattended. Summary (full numbers and
+reasoning in `README.md`'s Safety section):
+
+- The per-attach request ceiling is **variable**, not a fixed count or a
+  fixed elapsed time -- looks like a rate/duty-cycle throttle with
+  substantial extra randomness on top (likely the camera's own
+  background firmware activity).
+- Two distinct failure modes exist: (1) quick transient blips, which
+  either a fresh `termux-usb` invocation or an in-process
+  `libusb_reset_device()` + reclaim can clear immediately; and (2) a
+  deeper stuck state (seen both after deliberate stress-testing and
+  during completely ordinary searches) where *every* subsequent fresh
+  invocation fails identically on its first real command, and only a
+  physical cable replug clears it.
+- `probe` is **not** a reliable health check -- it never sends a real
+  OP 0x75/0x76 frame, only confirms the interface claim succeeded. It
+  reported success once right after a deep-stuck episode that turned
+  out to still be unrecoverable for real reads. Use `read`/`dump` to
+  verify recovery.
+- Built `scripts/auto_run.py`: drives a big `dump` or `search_bytes.py`
+  job to completion automatically, re-invoking with the reported resume
+  address on a partial chunk, retrying a few times on a genuine stall
+  before giving up with clear resume instructions. Validated across
+  several real rounds against the GH6 -- correctly powers through
+  ordinary transient failures unattended, and correctly recognizes and
+  stops cleanly (rather than looping forever) when it hits the
+  deeper stuck state requiring a physical replug.
+- Doubled the per-run read cap from 300 to 600 halfwords (600 ->
+  1200 bytes); held up fine in testing.
+
 ## Open threads / good next leads
 
 - Trace callers of the curve-subdivision function (`0x11d7f91d0`) by some

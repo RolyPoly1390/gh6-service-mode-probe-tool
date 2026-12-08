@@ -46,7 +46,7 @@ CLASS_LEN = {
 # camera's service-mode USB channel tends to need a cable replug after
 # roughly ~2000 vendor requests on one attach. We stay well under that per
 # single script invocation.
-MAX_HALFWORDS_PER_RUN = 300
+MAX_HALFWORDS_PER_RUN = 600
 
 
 class USBError(RuntimeError):
