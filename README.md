@@ -42,8 +42,11 @@ experimentation here reasonable at all.
   disassembled Bezier curve-subdivision function (De Casteljau's
   algorithm) with no known caller yet, and a fully identified **BDF bitmap
   font loader** subsystem (confirmed via exact BDF-spec keyword strings
-  found in firmware). Also documents a validated read/write round-trip and
-  a reversible live code patch.
+  found in firmware, including the full 18-entry keyword-to-code lookup
+  table and the hex-row glyph decoder). Also documents a validated
+  read/write round-trip, a reversible live code patch, and the current
+  open effort to locate the camera's menu-item/label system (a distinct,
+  not-yet-found subsystem) toward adding a custom menu entry.
 
 ## Usage
 

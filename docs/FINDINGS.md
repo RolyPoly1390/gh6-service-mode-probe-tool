@@ -141,16 +141,129 @@ image, not platform-wide constants. Getting an equivalent GH6 patch for
 any specific feature would require redoing that tool's original discovery
 work from scratch, on the GH6's own firmware.
 
+## BDF keyword-to-code lookup table: `0x11fb6db38`
+
+The font loader's tokenizer (`0x11d7f30a0`) resolves each BDF keyword to a
+numeric type code via binary search over an 18-entry table (pointer stored
+at `0x11d7f3160`), keyed by `(length, first-4-bytes-as-big-endian-u32)`.
+Full decoded table (`ptr` = address of the keyword string itself):
+
+| keyword            | length | code (hex) |
+|---------------------|--------|------|
+| COMMENT             | 7      | 0x1  |
+| CONTENTVERSION      | 14     | 0x2  |
+| FONT                | 4      | 0x3  |
+| SIZE                | 4      | 0x4  |
+| FONTBOUNDINGBOX     | 15     | 0x5  |
+| METRICSSET          | 10     | 0x6  |
+| SWIDTH              | 6      | 0x7  |
+| DWIDTH              | 6      | 0x8  |
+| SWIDTH1             | 7      | 0x9  |
+| DWIDTH1             | 7      | 0xa  |
+| VVECTOR             | 7      | 0xb  |
+| STARTPROPERTIES     | 15     | 0xc  |
+| ENDPROPERTIES       | 13     | 0xd  |
+| CHARS               | 5      | 0xe  |
+| ENDFONT             | 7      | 0xf  |
+| (STARTCHAR, special-cased, see below) | 9 | 0x10 |
+| ENCODING            | 8      | 0x11 |
+| (length-3 special case, keyword unknown) | 3 | 0x12 |
+| BITMAP              | 6      | 0x13 |
+| (not-found/error, from `0x11d7f30a0`) | -- | 0x14 |
+| ENDCHAR             | 7      | 0x15 |
+
+`STARTCHAR` and the length-3 case are intercepted by special-case checks in
+`0x11d7f30a0` itself (`STARTCHAR` detected by testing for `'C'` at index 5
+of a 9-byte token) rather than going through the table, since `BITMAP`,
+`STARTCHAR`, `ENDCHAR`, `ENDFONT` all need special multi-line handling that
+a simple "one value on this line" keyword doesn't.
+
+## STARTCHAR / BITMAP handling (the actual glyph-decode pipeline)
+
+- **`STARTCHAR`'s handler**: `0x11d7f3b80`-`0x11d7f3c14`. Copies the glyph
+  name (capped at 14 chars) into a local buffer, zero-pads it via a libc
+  `memset` call (see below), and returns.
+- **`BITMAP`'s handling**: NOT in the generic per-line dispatcher
+  (`0x11d7f3170`) at all -- it's intercepted by the *outer* line-reading
+  loop (`0x11d7f5140`), which special-cases codes `0x13` (BITMAP), `0x14`,
+  `0x15` (ENDCHAR), `0xf` (ENDFONT) before ever calling the generic
+  dispatcher. BITMAP's case jumps to `0x11d7f5244`, which sets up a row
+  counter/pointer and jumps back into the line-reading loop body.
+- **Hex-row decoder**: `0x11d7f53a0`-`0x11d7f552c`ish. For each of
+  `height` (`*(glyph+0x26)`) rows: reads one CR-terminated line of ASCII
+  hex digits, decodes each hex-digit pair into a byte (`sub #0x30` for
+  `0-9`, `and #0xf; add #9` for `a-f`/`A-F`, selected via `cmp #0x3f`),
+  and writes the decoded byte to `[x2 + row*stride + col]` (`x2` = this
+  function's 3rd argument -- the actual pixel-row destination buffer).
+- **libc functions found**: `0x11d80f360` = `memset`, `0x11d80f420` =
+  `memmove`, `0x11d80f4e0` = `strlen`, `0x11d80f510` = a substring/memmem-
+  style comparator. The firmware embeds a standard libc.
+
+### Tracing the destination buffer (`x2` above)
+
+Traced one level up: the hex-row-decoder is called from `0x11d7f55c0`,
+which is in turn called from a larger function at `0x11d7f5670` (240-byte
+stack frame, the biggest we've seen) that holds what looks like **a large
+UI/display context struct**, reached via a pointer threaded through
+several levels of register plumbing (`x21`, with fields referenced at
+offsets up to `+0x2bd8`, i.e. the struct is at least ~11KB). Within that:
+
+- `*(x21+0x68)` is an indirect **callback function pointer**
+  (`blr x9` where `x9 = *(x21+0x68)`) -- looks like a generic
+  "draw/blit" callback, called with several coordinate-looking arguments.
+- The actual pixel buffer (`x2`/`x28` in the decoder call) comes from a
+  **per-glyph cache entry** with a capacity field (`+0x10`) and a
+  **separately allocated** data pointer (`+0x18`) -- i.e. this is a real
+  dynamic glyph cache (allocate-on-demand, not one fixed static bitmap
+  table), reached through a chain like
+  `*(*(*(x21+0x1d8 or similar)+0x30)+0x50)+0x18` (exact chain not fully
+  pinned down).
+
+**Conclusion:** there is no single fixed address holding "the font
+bitmaps" -- glyphs are rendered and cached dynamically per-character. A
+"corrupt one glyph, see it glitch on screen" patch would need the buffer
+address *at the moment a specific known glyph is on screen*, not a
+cold/static address -- i.e. it would need to be read live while the
+camera is showing that character, not patched once and left alone.
+
+This specific call chain (font-cache rendering) does **not** appear to
+connect to the menu item/label system -- it's generic text-rendering
+machinery used by many UI elements, not something that reveals how menu
+entries themselves are listed.
+
+## Hunting for "Setup" (or other known on-screen text) live
+
+No static/cold scan (see earlier sections) has found literal UI label
+strings like "Setup". The next approach tried: a "trigger-and-catch"
+search -- with a known menu actually displayed on the camera's screen,
+search a bounded neighborhood (starting with the known-live string pool
+near `0x11da5e000`, since UI resources tend to cluster) for the literal
+UTF-16LE bytes of the displayed text, using `scripts/search_bytes.py`
+(reports only matches, not full hex dumps, since blind-searching a wide
+range byte-by-byte produces too much output to read line by line).
+Status: in progress as of this writing, no confirmed hit yet.
+
 ## Open threads / good next leads
 
 - Trace callers of the curve-subdivision function (`0x11d7f91d0`) by some
   means other than brute-force `BL`-target scanning (impractical at the
   halfword-read-only, budget-capped pace used so far).
 - Disassemble `0x11d7f7000`'s full extent (only partially explored).
-- The BDF loader strongly implies there's an actual embedded `.bdf` font
-  *file* (or equivalent glyph bitmap data) being parsed somewhere -- finding
-  it would both (a) be a rich source of further readable strings and (b) be
-  the most promising path to a visually-confirmable live patch (corrupt one
-  glyph's bitmap, see a broken character on screen), if glyphs are
-  re-rendered from that cache during normal operation rather than purely
-  cached once at boot.
+- Finish pinning down the per-glyph cache-entry pointer chain under the
+  large UI context struct at `x21` (see above) -- would let a live glyph
+  bitmap actually be located and corrupted for a visual test, if read at
+  the right moment.
+- **Menu system (current goal: add a custom "Patches" menu entry).** No
+  address/lead found yet for how menu items/labels are stored or
+  rendered -- this is a fresh, unexplored subsystem, distinct from the BDF
+  font-rendering engine above (which draws glyphs generically but doesn't
+  reveal menu structure). Current approach: "trigger-and-catch" --
+  display a known menu on the camera's screen, then search nearby DRAM for
+  the literal on-screen text using `scripts/search_bytes.py`. If/when a
+  literal menu-label string or a surrounding item-table structure is
+  found, the real sub-goals become: (a) find or repurpose an unused menu
+  slot, (b) find a safe code cave to inject a handler, (c) get that
+  handler to perform a DRAM write via the same OP 0x76 mechanism this
+  toolkit already uses externally -- a substantially larger undertaking
+  than anything completed so far, closer in scope to a full homebrew
+  firmware-mod project.
