@@ -52,10 +52,24 @@ experimentation here reasonable at all.
 ```sh
 pkg install libusb termux-api python
 pip install capstone   # optional, needed for `disasm`
+```
 
-termux-usb -r -e "python3 -m gh6_explorer probe" /dev/bus/usb/001/004
-termux-usb -r -e "python3 -m gh6_explorer dump 0x11d7f0000 0x40" /dev/bus/usb/001/004
-termux-usb -r -e "python3 -m gh6_explorer disasm 0x11d7f91d0" /dev/bus/usb/001/004
+**The device path changes every time the camera reconnects or the cable is
+replugged** (e.g. `/dev/bus/usb/001/002` one time, `.../003` the next) --
+run `termux-usb -l` to get the current path before each command, or use the
+wrapper below which does that automatically:
+
+```sh
+./scripts/gh6-run.sh probe
+./scripts/gh6-run.sh dump 0x11d7f0000 0x40
+./scripts/gh6-run.sh disasm 0x11d7f91d0
+```
+
+Or, running `termux-usb` directly yourself (substitute whatever path
+`termux-usb -l` currently reports):
+
+```sh
+termux-usb -r -e "python3 -m gh6_explorer probe" /dev/bus/usb/001/003
 ```
 
 `termux-usb` appends the open file descriptor as the final positional
