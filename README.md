@@ -65,6 +65,11 @@ wrapper below which does that automatically:
 ./scripts/gh6-run.sh disasm 0x11d7f91d0
 ```
 
+If you get `Permission denied` running the wrapper, the executable bit
+didn't survive extraction (some unzip tools don't restore it) -- just run
+`chmod +x scripts/gh6-run.sh` once, or invoke it as `bash scripts/gh6-run.sh
+probe` instead.
+
 Or, running `termux-usb` directly yourself (substitute whatever path
 `termux-usb -l` currently reports):
 
