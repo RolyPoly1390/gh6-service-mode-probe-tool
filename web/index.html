@@ -60,8 +60,8 @@
 
 <h1>GH6 Explorer <span style="color:var(--muted); font-weight:400;">(WebUSB)</span></h1>
 <div class="sub">
-  Browser-based companion to the gh6-explorer Termux toolkit. Same protocol, same two
-  confirmed opcodes, nothing else. Runs offline once loaded &mdash; no server, no network calls.
+  A browser-based tool for the GH6's hidden service-mode USB interface. Only two confirmed
+  opcodes, nothing else. Runs offline once loaded &mdash; no server, no network calls.
 </div>
 
 <div class="warn-box">
@@ -79,11 +79,9 @@
   <details open>
     <summary>Getting the camera into service mode</summary>
     <div style="margin-top:8px; color:var(--muted);">
-      This page talks to a Panasonic GH6's hidden <i>service-mode</i> USB interface, the same
-      one the rest of the gh6-explorer project (the Termux CLI alongside this page, in
-      <code>scripts/</code> and <code>gh6_explorer/</code>) uses. You need the camera already
-      switched into that mode before connecting here &mdash; this page cannot put it into that
-      mode itself.
+      This page talks to a Panasonic GH6's hidden <i>service-mode</i> USB interface. You need
+      the camera already switched into that mode before connecting here &mdash; this page
+      cannot put it into that mode itself.
       <ol style="margin: 8px 0 8px 18px; padding: 0;">
         <li>Power the camera off.</li>
         <li>Hold <b>Playback</b> + <b>AF ON</b> down while switching it back on, then release.</li>
@@ -147,10 +145,10 @@
   <details>
     <summary>Requirements</summary>
     <div style="margin-top:8px; color:var(--muted);">
-      Chrome or Edge, desktop or Android. The camera must be in service mode already (same as
-      for the Termux tools) and connected over USB &mdash; this page talks to it directly via
-      WebUSB, no Termux needed. The browser will show its own device-picker dialog on Connect;
-      choose the camera there.
+      Chrome or Edge, desktop or Android. The camera must already be in service mode and
+      connected over USB &mdash; this page talks to it directly via WebUSB, nothing else to
+      install. The browser will show its own device-picker dialog on Connect; choose the
+      camera there.
     </div>
   </details>
 </div>
@@ -197,8 +195,8 @@
   <div style="font-size:12.5px; color:var(--muted);">
     Runs continuously until the range is covered or the channel errors out &mdash; no replug
     needed between chunks in a browser session (the page just keeps using the same connected
-    device), though the same per-attach ceiling we measured over Termux likely still applies
-    underneath.
+    device), though the camera's own per-attach request ceiling (see the About panel above)
+    still applies underneath.
   </div>
 </div>
 
@@ -323,8 +321,9 @@ const TRANSFER_TIMEOUT_MS = 4000;
 // WebUSB gives no way to cancel a single in-flight transfer. If the camera
 // never replies, the underlying transferIn()/transferOut() promise just
 // hangs forever -- so we race it against a timeout. If the timeout wins,
-// the device is almost certainly in the same kind of "stuck" state we saw
-// over Termux (no reply on the bulk endpoint at all), and the only way out
+// the device is almost certainly in the same kind of "stuck" state this
+// camera's USB channel is known to hit (no reply on the bulk endpoint at
+// all), and the only way out
 // is a clean reconnect: calling device.close() forces any pending transfer
 // on it to reject, so we do that, drop our reference to it, and surface a
 // clear error telling the caller a fresh Connect is needed. This trades a
@@ -345,10 +344,10 @@ let grantedDevice = null; // the WebUSB device object the picker returned once; 
 const AUTO_RECONNECT_ATTEMPTS = 8;
 const AUTO_RECONNECT_DELAY_MS = 750;
 
-// Pacing between the bulk write and reading the reply. The Termux stress
-// test (stress_test.py) measured this directly: ~20ms let through roughly
-// 250-650 requests before tripping the channel's ceiling, while ~100ms let
-// through 1000+ and took far longer to trip. 100ms is the validated,
+// Pacing between the bulk write and reading the reply. Stress testing on a
+// real GH6 measured this directly: ~20ms let through roughly 250-650
+// requests before tripping the channel's ceiling, while ~100ms let through
+// 1000+ and took far longer to trip. 100ms is the validated,
 // better-performing setting, not a guess.
 const INTER_REQUEST_GAP_MS = 100;
 
@@ -648,11 +647,9 @@ $('readBtn').addEventListener('click', doRead);
 $('dumpBtn').addEventListener('click', doDump);
 $('searchBtn').addEventListener('click', doSearch);
 
-// Presets mirror scripts/scan_signatures.py's SIGNATURES list exactly, so a
-// match found here is directly comparable to one found over Termux, and
-// vice versa. Pattern-only buttons: clicking one replaces just the trailing
-// pattern token in the Search field, leaving any start/end you've already
-// typed alone.
+// Pattern-only buttons: clicking one replaces just the trailing pattern
+// token in the Search field, leaving any start/end you've already typed
+// alone.
 const FILE_SIGNATURE_PRESETS = [
   ['JPEG (JFIF)', 'ffd8ffe0'],
   ['JPEG (Exif)', 'ffd8ffe1'],
