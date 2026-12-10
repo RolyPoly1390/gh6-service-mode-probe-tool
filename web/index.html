@@ -278,6 +278,13 @@ let grantedDevice = null; // the WebUSB device object the picker returned once; 
 const AUTO_RECONNECT_ATTEMPTS = 8;
 const AUTO_RECONNECT_DELAY_MS = 750;
 
+// Pacing between the bulk write and reading the reply. The Termux stress
+// test (stress_test.py) measured this directly: ~20ms let through roughly
+// 250-650 requests before tripping the channel's ceiling, while ~100ms let
+// through 1000+ and took far longer to trip. 100ms is the validated,
+// better-performing setting, not a guess.
+const INTER_REQUEST_GAP_MS = 100;
+
 async function openDevice(device) {
   await device.open();
   if (device.configuration === null) await device.selectConfiguration(1);
@@ -341,7 +348,7 @@ async function xfer(frame, replyLen) {
     await withTimeout(prepare(0), 'control transfer (prepare 0)');
     const wr = await withTimeout(dev.transferOut(epOut, frame), 'bulk write');
     if (wr.status !== 'ok') throw new Error('USB write failed');
-    await new Promise((res) => setTimeout(res, 20));
+    await new Promise((res) => setTimeout(res, INTER_REQUEST_GAP_MS));
     await withTimeout(prepare(1), 'control transfer (prepare 1)');
     const t = await withTimeout(dev.transferIn(epIn, 64), 'class-marker read');
     if (t.status !== 'ok' || t.data.byteLength !== 1) throw new Error('bad class-marker reply');
@@ -566,29 +573,52 @@ $('dumpBtn').addEventListener('click', doDump);
 $('searchBtn').addEventListener('click', doSearch);
 $('writeBtn').addEventListener('click', doWrite);
 
+function selectOutputText() {
+  // Last-resort fallback: programmatic copy can be blocked on some mobile
+  // browsers for a page opened from Downloads (content:// URI, not treated
+  // as a secure/trusted origin). Selecting the text at least makes the
+  // phone's native long-press "Copy" option trivial to use instead.
+  const range = document.createRange();
+  range.selectNodeContents(out);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+
 async function copyOutput() {
   const text = out.textContent;
   const btn = $('copyOutBtn');
-  try {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
+  const flash = (label) => { const original = btn.textContent; btn.textContent = label; setTimeout(() => { btn.textContent = original; }, 2000); };
+
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    try {
       await navigator.clipboard.writeText(text);
-    } else {
-      // fallback for contexts without the async clipboard API (e.g. non-HTTPS file:// in some browsers)
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
+      flash('Copied!');
+      return;
+    } catch (e) {
+      log(`(Clipboard API copy failed: ${e.message || e} -- trying an older fallback.)`);
     }
-    const original = btn.textContent;
-    btn.textContent = 'Copied!';
-    setTimeout(() => { btn.textContent = original; }, 1500);
-  } catch (e) {
-    showErr('Copy failed: ' + (e.message || String(e)) + ' -- select the text manually instead.');
   }
+
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    if (ok) { flash('Copied!'); return; }
+    throw new Error('execCommand(copy) returned false');
+  } catch (e) {
+    log(`(execCommand copy fallback also failed: ${e.message || e}.)`);
+  }
+
+  selectOutputText();
+  flash('Selected -- use Copy');
+  showErr('Automatic copy isn\'t allowed here (common when a page is opened straight from Downloads). The output text is now selected -- long-press it and choose Copy from your phone\'s own menu.');
 }
 $('copyOutBtn').addEventListener('click', copyOutput);
 
