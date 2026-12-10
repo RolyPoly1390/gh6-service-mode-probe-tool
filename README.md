@@ -7,6 +7,16 @@ install, works from a phone or a desktop.
 **Live page (once GitHub Pages is enabled on this repo): see the repo's "Environments" /
 Pages link on the right-hand side of the GitHub page, or open `index.html` directly.**
 
+## Screenshots
+
+Connecting and confirming service mode from the camera's own Setup menu:
+
+![Connect panel and normal-vs-service-mode Setup menu comparison](screenshots/connect-and-service-mode.png)
+
+The read/dump/search/preset panels:
+
+![Read, Dump, and Search panels](screenshots/tool-panels.png)
+
 ## What it implements
 
 Only the two opcodes confirmed safe against a real GH6:
