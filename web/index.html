@@ -382,6 +382,7 @@ async function doDump() {
     const bytes = [];
     let addr = start;
     for (let i = 0; i < nHalf; i++) {
+      if (!dev) { log(`  stopped: connection was dropped (forced disconnect after a stall) -- reconnect, then resume from 0x${addr.toString(16)}`); break; }
       let v;
       try {
         v = await read16(addr);
@@ -422,10 +423,12 @@ async function doSearch() {
     let stalled = 0;
     for (let i = 0; i < nHalf; ) {
       let v;
+      if (!dev) { log(`  stopped: connection was dropped (forced disconnect after a stall) -- reconnect, then resume from 0x${addr.toString(16)}`); break; }
       try {
         v = await read16(addr);
       } catch (e) {
         stalled++;
+        if (!dev) { log(`  stopped: connection was dropped (forced disconnect after a stall) -- reconnect, then resume from 0x${addr.toString(16)}`); break; }
         if (stalled > 5) { log(`  stopped: repeated failures at 0x${addr.toString(16)}: ${e.message}`); break; }
         log(`  retry at 0x${addr.toString(16)} (${stalled}/5): ${e.message}`);
         await new Promise((res) => setTimeout(res, 500));
