@@ -176,6 +176,7 @@
   <div class="panel">
     <div class="row" style="justify-content: space-between; align-items: center;">
       <span class="status"><span id="statusDot" class="dot"></span><span id="statusText">Not connected</span></span>
+      <span id="reqGauge" style="color: var(--muted); font-size: 12.5px;"></span>
       <button id="disconnectBtn" class="secondary">Disconnect</button>
     </div>
   </div>
@@ -227,12 +228,41 @@
       Presets fill in the pattern field (click one, then set start/length yourself):
     </div>
     <div class="row" id="presetRow" style="margin-bottom:10px;"></div>
+    <div class="row" style="align-items:end;">
+      <div class="field">
+        <label>Save current pattern as a custom preset</label>
+        <input type="text" id="customPresetName" placeholder="Name, e.g. 'clock seconds'">
+      </div>
+      <button id="savePresetBtn" class="secondary">Save preset</button>
+    </div>
     <div style="font-size:12.5px; color:var(--muted);">
       Runs continuously until the range is covered or the channel errors out &mdash; no replug
       needed between chunks in a browser session (the page just keeps using the same connected
       device), though the camera's own per-attach request ceiling (see Learn more, above Connect)
       still applies underneath.
     </div>
+  </div>
+
+  <div class="panel">
+    <h2>Compare two reads <span style="color:var(--muted); font-weight:400; font-size:12px;">(find bytes that changed between them)</span></h2>
+    <div style="font-size:12.5px; color:var(--muted); margin-bottom:10px;">
+      Capture snapshot A, then do something on the camera (take a photo, start recording,
+      change a setting), then capture snapshot B &mdash; this reports every byte in the range
+      that differs between the two, without needing to guess how a value is encoded first.
+    </div>
+    <div class="row">
+      <div class="field">
+        <label>Start address (hex)</label>
+        <input type="text" id="diffAddr" placeholder="0x11d7f0000">
+      </div>
+      <div class="field">
+        <label>Length in bytes (hex)</label>
+        <input type="text" id="diffLen" placeholder="0x400" value="0x400">
+      </div>
+      <button id="diffABtn" class="secondary">Capture A</button>
+      <button id="diffBBtn" class="secondary">Capture B &amp; diff</button>
+    </div>
+    <div id="diffStatus" style="font-size:12.5px; color:var(--muted);">No snapshot A yet.</div>
   </div>
 
   <div class="panel">
@@ -397,7 +427,16 @@ const INTER_REQUEST_GAP_MS = 100;
 // so the log can warn before it happens and explain it plainly when it does.
 let requestsSinceConnect = 0;
 const APPROACHING_CEILING_WARNING_AT = 900;
+const ESTIMATED_CEILING = 1024;
 let warnedApproachingCeiling = false;
+
+function updateReqGauge() {
+  const el = document.getElementById('reqGauge');
+  if (!el) return;
+  const near = requestsSinceConnect >= APPROACHING_CEILING_WARNING_AT;
+  el.textContent = `Requests: ${requestsSinceConnect} / ~${ESTIMATED_CEILING}`;
+  el.style.color = near ? 'var(--warn)' : 'var(--muted)';
+}
 
 async function openDevice(device) {
   await device.open();
@@ -470,6 +509,7 @@ async function xfer(frame, replyLen) {
     const r = await withTimeout(dev.transferIn(epIn, replyLen), 'reply read');
     if (r.status !== 'ok') throw new Error('bad reply transfer');
     requestsSinceConnect++;
+    updateReqGauge();
     if (!warnedApproachingCeiling && requestsSinceConnect >= APPROACHING_CEILING_WARNING_AT) {
       warnedApproachingCeiling = true;
       log(`(${requestsSinceConnect} requests since connecting -- approaching the ~1024-request ceiling this channel tends to hit. A stall soon would be expected, not a new problem.)`);
@@ -509,6 +549,7 @@ async function connect() {
     requestsSinceConnect = 0;
     warnedApproachingCeiling = false;
     setConnected(true);
+    updateReqGauge();
     clearLog();
     log(`Connected. Using endpoints out=${epOut} in=${epIn}.`);
     log('Sanity-checking with a known address (0x11d7f0000, the "LOAD" header)...');
@@ -540,6 +581,71 @@ async function doRead() {
   } catch (e) { showErr(e.message || String(e)); }
 }
 
+function backoffDelayMs(attempt) {
+  // 2s, 4s, 8s, 16s, 32s, capped at 32s -- gives a real busy/cooldown period
+  // time to clear instead of hammering the device every few seconds.
+  return Math.min(2000 * Math.pow(2, attempt - 1), 32000);
+}
+
+// Shared range-reading loop used by Dump, Search, and the Diff tool: reads
+// nHalf halfwords starting at `start`, handling the same stall/backoff/
+// reconnect/known-ceiling logic everywhere instead of three copies of it.
+// Returns { bytes: number[], stoppedAt: bigint (address after last byte
+// actually read), stopReason: string|null (null means it completed fully) }.
+async function readRangeBytes(start, nHalf, { progressLabel = 'bytes', progressEvery = 512 } = {}) {
+  const bytes = [];
+  let addr = start;
+  let stalled = 0;
+  let reconnectsWithoutProgress = 0;
+  const MAX_RECONNECTS_WITHOUT_PROGRESS = 6;
+  let stopReason = null;
+  for (let i = 0; i < nHalf; ) {
+    let v;
+    try {
+      v = await read16(addr);
+    } catch (e) {
+      if (e.reconnected === true) {
+        if (requestsSinceConnect >= APPROACHING_CEILING_WARNING_AT) {
+          stopReason = `hit the known ~1024-request ceiling (${requestsSinceConnect} requests since connecting) at 0x${addr.toString(16)}. Waiting longer here hasn't helped in testing -- replug the cable, then Connect again and resume from this address.`;
+          break;
+        }
+        reconnectsWithoutProgress++;
+        if (reconnectsWithoutProgress > MAX_RECONNECTS_WITHOUT_PROGRESS) {
+          stopReason = `reconnected ${reconnectsWithoutProgress} times in a row without a single successful read at 0x${addr.toString(16)} -- this looks like a longer cooldown than we waited out, not an address problem`;
+          break;
+        }
+        const backoff = backoffDelayMs(reconnectsWithoutProgress);
+        log(`  reconnected but still no real reply -- backing off ${(backoff/1000).toFixed(1)}s before trying again (${reconnectsWithoutProgress}/${MAX_RECONNECTS_WITHOUT_PROGRESS})`);
+        await new Promise((res) => setTimeout(res, backoff));
+        continue;
+      }
+      if (e.reconnected === false) { stopReason = `lost connection and auto-reconnect gave up at 0x${addr.toString(16)}`; break; }
+      stalled++;
+      if (stalled > 5) { stopReason = `repeated failures at 0x${addr.toString(16)}: ${e.message}`; break; }
+      log(`  retry at 0x${addr.toString(16)} (${stalled}/5): ${e.message}`);
+      await new Promise((res) => setTimeout(res, 500));
+      continue;
+    }
+    stalled = 0;
+    reconnectsWithoutProgress = 0;
+    bytes.push(v & 0xFF, (v >> 8) & 0xFF);
+    addr += 2n;
+    i++;
+    if (i % progressEvery === 0) log(`  ...${i * 2} / ${nHalf * 2} ${progressLabel} (0x${addr.toString(16)})`);
+  }
+  return { bytes, stoppedAt: addr, stopReason };
+}
+
+// Remembers the resume address a stopped dump/search left off at, per field
+// id, so the matching Start field can be auto-filled next time instead of
+// copy-pasting it out of the log by hand.
+const lastStopAddr = {};
+function rememberResume(fieldId, addr) {
+  lastStopAddr[fieldId] = addr;
+  const el = $(fieldId);
+  if (el) el.value = '0x' + addr.toString(16);
+}
+
 async function doDump() {
   clearErr();
   try {
@@ -547,38 +653,8 @@ async function doDump() {
     const lenBytes = Number(parseHex($('dumpLen').value, 'length'));
     const nHalf = Math.min(Math.ceil(lenBytes / 2), MAX_HALFWORDS_PER_DUMP_CLICK);
     log(`Dumping ${nHalf * 2} bytes from 0x${start.toString(16)}...`);
-    const bytes = [];
-    let addr = start;
-    let reconnectsWithoutProgress = 0;
-    const MAX_RECONNECTS_WITHOUT_PROGRESS = 6;
-    for (let i = 0; i < nHalf; i++) {
-      let v;
-      try {
-        v = await read16(addr);
-      } catch (e) {
-        if (e.reconnected === true) {
-          if (requestsSinceConnect >= APPROACHING_CEILING_WARNING_AT) {
-            log(`  stopped at 0x${addr.toString(16)}: hit the known ~1024-request ceiling (${requestsSinceConnect} requests since connecting). Waiting longer here hasn't helped in testing -- replug the cable, then Connect again and resume from this address.`);
-            break;
-          }
-          reconnectsWithoutProgress++;
-          if (reconnectsWithoutProgress > MAX_RECONNECTS_WITHOUT_PROGRESS) {
-            log(`  stopped: reconnected ${reconnectsWithoutProgress} times in a row without a single successful read at 0x${addr.toString(16)} -- this looks like a longer cooldown than we waited out, not an address problem`);
-            break;
-          }
-          const backoff = backoffDelayMs(reconnectsWithoutProgress);
-          log(`  reconnected but still no real reply -- backing off ${(backoff/1000).toFixed(1)}s before trying again (${reconnectsWithoutProgress}/${MAX_RECONNECTS_WITHOUT_PROGRESS})`);
-          await new Promise((res) => setTimeout(res, backoff));
-          i--; continue;
-        }
-        if (e.reconnected === false) { log(`  stopped: lost connection and auto-reconnect gave up at 0x${addr.toString(16)}`); break; }
-        log(`  stopped early at 0x${addr.toString(16)}: ${e.message}`);
-        break;
-      }
-      reconnectsWithoutProgress = 0;
-      bytes.push(v & 0xFF, (v >> 8) & 0xFF);
-      addr += 2n;
-    }
+    const { bytes, stoppedAt, stopReason } = await readRangeBytes(start, nHalf, { progressLabel: 'bytes dumped' });
+    if (stopReason) log(`  stopped: ${stopReason}`);
     let text = '';
     for (let i = 0; i < bytes.length; i += 16) {
       const chunk = bytes.slice(i, i + 16);
@@ -587,13 +663,8 @@ async function doDump() {
       text += `0x${(start + BigInt(i)).toString(16)}: ${hexPart.padEnd(47)} ${asciiPart}\n`;
     }
     log(text.trimEnd());
+    if (stopReason) rememberResume('dumpAddr', stoppedAt);
   } catch (e) { showErr(e.message || String(e)); }
-}
-
-function backoffDelayMs(attempt) {
-  // 2s, 4s, 8s, 16s, 32s, capped at 32s -- gives a real busy/cooldown period
-  // time to clear instead of hammering the device every few seconds.
-  return Math.min(2000 * Math.pow(2, attempt - 1), 32000);
 }
 
 function parsePatterns(patternField) {
@@ -620,45 +691,8 @@ async function doSearch() {
 
     log(`Searching 0x${lenBytes.toString(16)} bytes from 0x${start.toString(16)} for ${patterns.length} pattern(s): ${patterns.map(p => p.hex).join(', ')}...`);
     const nHalf = Math.ceil(lenBytes / 2);
-    const buf = [];
-    let addr = start;
-    let stalled = 0;
-    let reconnectsWithoutProgress = 0;
-    const MAX_RECONNECTS_WITHOUT_PROGRESS = 6;
-    for (let i = 0; i < nHalf; ) {
-      let v;
-      try {
-        v = await read16(addr);
-      } catch (e) {
-        if (e.reconnected === true) {
-          if (requestsSinceConnect >= APPROACHING_CEILING_WARNING_AT) {
-            log(`  stopped at 0x${addr.toString(16)}: hit the known ~1024-request ceiling (${requestsSinceConnect} requests since connecting). Waiting longer here hasn't helped in testing -- replug the cable, then Connect again and resume from this address.`);
-            break;
-          }
-          reconnectsWithoutProgress++;
-          if (reconnectsWithoutProgress > MAX_RECONNECTS_WITHOUT_PROGRESS) {
-            log(`  stopped: reconnected ${reconnectsWithoutProgress} times in a row without a single successful read at 0x${addr.toString(16)} -- this looks like a longer cooldown than we waited out, not an address problem`);
-            break;
-          }
-          const backoff = backoffDelayMs(reconnectsWithoutProgress);
-          log(`  reconnected but still no real reply -- backing off ${(backoff/1000).toFixed(1)}s before trying again (${reconnectsWithoutProgress}/${MAX_RECONNECTS_WITHOUT_PROGRESS})`);
-          await new Promise((res) => setTimeout(res, backoff));
-          continue; // auto-recovered mid-stall; retry this halfword after the backoff
-        }
-        if (e.reconnected === false) { log(`  stopped: lost connection and auto-reconnect gave up at 0x${addr.toString(16)}`); break; }
-        stalled++;
-        if (stalled > 5) { log(`  stopped: repeated failures at 0x${addr.toString(16)}: ${e.message}`); break; }
-        log(`  retry at 0x${addr.toString(16)} (${stalled}/5): ${e.message}`);
-        await new Promise((res) => setTimeout(res, 500));
-        continue;
-      }
-      stalled = 0;
-      reconnectsWithoutProgress = 0;
-      buf.push(v & 0xFF, (v >> 8) & 0xFF);
-      addr += 2n;
-      i++;
-      if (i % 512 === 0) log(`  ...${i * 2} / ${lenBytes} bytes (0x${addr.toString(16)})`);
-    }
+    const { bytes: buf, stoppedAt, stopReason } = await readRangeBytes(start, nHalf, { progressLabel: `/ ${lenBytes} bytes` });
+    if (stopReason) log(`  stopped: ${stopReason}`);
     let anyFound = false;
     for (const p of patterns) {
       const found = [];
@@ -673,7 +707,60 @@ async function doSearch() {
       }
     }
     if (!anyFound) log('No match (any pattern) in the range actually covered.');
-    log(`Covered through 0x${addr.toString(16)} of the requested 0x${(start + BigInt(lenBytes)).toString(16)}.`);
+    log(`Covered through 0x${stoppedAt.toString(16)} of the requested 0x${(start + BigInt(lenBytes)).toString(16)}.`);
+    if (stopReason) rememberResume('searchAddr', stoppedAt);
+  } catch (e) { showErr(e.message || String(e)); }
+}
+
+let diffSnapshotA = null; // { start: BigInt, bytes: number[] }
+
+function setDiffStatus(msg) { $('diffStatus').textContent = msg; }
+
+async function doDiffCapture(which) {
+  clearErr();
+  try {
+    const start = parseHex($('diffAddr').value, 'start address');
+    const lenBytes = Number(parseHex($('diffLen').value, 'length'));
+    const nHalf = Math.ceil(lenBytes / 2);
+
+    if (which === 'B') {
+      if (!diffSnapshotA) throw new Error('capture snapshot A first');
+      if (diffSnapshotA.start !== start) {
+        throw new Error(`start address changed since capturing A (was 0x${diffSnapshotA.start.toString(16)}) -- use the same start/length for both captures, or capture a new A`);
+      }
+    }
+
+    log(`Capturing snapshot ${which}: 0x${lenBytes.toString(16)} bytes from 0x${start.toString(16)}...`);
+    const { bytes, stoppedAt, stopReason } = await readRangeBytes(start, nHalf, { progressLabel: `/ ${lenBytes} bytes (snapshot ${which})` });
+    if (stopReason) {
+      log(`  snapshot ${which} incomplete: ${stopReason}`);
+      log(`  (only 0x${bytes.length.toString(16)} of 0x${lenBytes.toString(16)} bytes captured -- the diff below only covers that overlap)`);
+    }
+
+    if (which === 'A') {
+      diffSnapshotA = { start, bytes };
+      setDiffStatus(`Snapshot A captured: 0x${bytes.length.toString(16)} bytes from 0x${start.toString(16)}. Do something on the camera now, then Capture B & diff.`);
+      log(`Snapshot A captured (${bytes.length} bytes). Do something on the camera now (take a photo, start recording, change a setting), then click Capture B & diff.`);
+    } else {
+      const n = Math.min(diffSnapshotA.bytes.length, bytes.length);
+      const diffs = [];
+      for (let i = 0; i < n; i++) {
+        if (diffSnapshotA.bytes[i] !== bytes[i]) diffs.push(i);
+      }
+      if (diffs.length === 0) {
+        log(`No difference found in the ${n} bytes common to both snapshots.`);
+        setDiffStatus(`No difference in ${n} bytes compared. Capture a new A to try again.`);
+      } else {
+        const maxShow = 200;
+        log(`${diffs.length} byte(s) differ:`);
+        for (const i of diffs.slice(0, maxShow)) {
+          const addr = start + BigInt(i);
+          log(`  0x${addr.toString(16)}: 0x${diffSnapshotA.bytes[i].toString(16).padStart(2, '0')} -> 0x${bytes[i].toString(16).padStart(2, '0')}`);
+        }
+        if (diffs.length > maxShow) log(`  ...and ${diffs.length - maxShow} more (see Download log for the full list).`);
+        setDiffStatus(`${diffs.length} byte(s) differed out of ${n} compared. See Output below. Capture a new A to try again.`);
+      }
+    }
   } catch (e) { showErr(e.message || String(e)); }
 }
 
@@ -702,6 +789,8 @@ $('disconnectBtn').addEventListener('click', disconnect);
 $('readBtn').addEventListener('click', doRead);
 $('dumpBtn').addEventListener('click', doDump);
 $('searchBtn').addEventListener('click', doSearch);
+$('diffABtn').addEventListener('click', () => doDiffCapture('A'));
+$('diffBBtn').addEventListener('click', () => doDiffCapture('B'));
 
 // Pattern-only buttons: clicking one replaces just the trailing pattern
 // token in the Search field, leaving any start/end you've already typed
@@ -736,8 +825,26 @@ function applyPreset(hex) {
   el.focus();
 }
 
-(function buildPresetButtons() {
+const CUSTOM_PRESETS_KEY = 'gh6-explorer-custom-presets';
+
+function loadCustomPresets() {
+  try {
+    const raw = localStorage.getItem(CUSTOM_PRESETS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter(p => p && typeof p.label === 'string' && typeof p.hex === 'string') : [];
+  } catch (e) {
+    return []; // private browsing, blocked storage, or corrupt data -- just start empty
+  }
+}
+
+function saveCustomPresets(list) {
+  try { localStorage.setItem(CUSTOM_PRESETS_KEY, JSON.stringify(list)); } catch (e) { /* best-effort only */ }
+}
+
+function buildPresetButtons() {
   const row = $('presetRow');
+  row.innerHTML = '';
   const makeBtn = (label, hex, title) => {
     const b = document.createElement('button');
     b.type = 'button';
@@ -749,11 +856,54 @@ function applyPreset(hex) {
     b.addEventListener('click', () => applyPreset(hex));
     return b;
   };
+  const allHex = [...BITRATE_PRESETS, ...FILE_SIGNATURE_PRESETS].map(p => p[1]).join('|');
+  row.appendChild(makeBtn('Everything (19)', allHex, 'Checks every built-in bitrate constant and file signature in one pass'));
   row.appendChild(makeBtn('All 5 bitrates', BITRATE_PRESETS.map(p => p[1]).join('|'), 'Checks all 5 common video bitrate constants in one pass'));
   for (const [label, hex] of BITRATE_PRESETS) row.appendChild(makeBtn(label, hex));
   row.appendChild(makeBtn('All file signatures', FILE_SIGNATURE_PRESETS.map(p => p[1]).join('|'), 'Checks every known file-magic signature in one pass'));
   for (const [label, hex] of FILE_SIGNATURE_PRESETS) row.appendChild(makeBtn(label, hex));
-})();
+
+  const customPresets = loadCustomPresets();
+  for (const { label, hex } of customPresets) {
+    const wrap = document.createElement('span');
+    wrap.style.display = 'inline-flex';
+    wrap.appendChild(makeBtn(label, hex, hex));
+    const rm = document.createElement('button');
+    rm.type = 'button';
+    rm.className = 'secondary';
+    rm.textContent = '×';
+    rm.title = `Remove custom preset "${label}"`;
+    rm.style.fontSize = '12.5px';
+    rm.style.padding = '6px 8px';
+    rm.style.marginLeft = '-1px';
+    rm.addEventListener('click', () => {
+      const remaining = loadCustomPresets().filter(p => !(p.label === label && p.hex === hex));
+      saveCustomPresets(remaining);
+      buildPresetButtons();
+    });
+    wrap.appendChild(rm);
+    row.appendChild(wrap);
+  }
+}
+buildPresetButtons();
+
+function saveCurrentAsPreset() {
+  clearErr();
+  try {
+    const label = ($('customPresetName').value || '').trim();
+    if (!label) throw new Error('give the preset a name first');
+    const hex = ($('searchPattern').value || '').trim();
+    parsePatterns(hex); // validates it's well-formed before saving
+    const existing = loadCustomPresets();
+    if (existing.some(p => p.label === label)) throw new Error(`a custom preset named "${label}" already exists -- remove it first or pick a different name`);
+    existing.push({ label, hex });
+    saveCustomPresets(existing);
+    buildPresetButtons();
+    $('customPresetName').value = '';
+    log(`Saved custom preset "${label}": ${hex}`);
+  } catch (e) { showErr(e.message || String(e)); }
+}
+$('savePresetBtn').addEventListener('click', saveCurrentAsPreset);
 $('writeBtn').addEventListener('click', doWrite);
 
 function selectOutputText() {
