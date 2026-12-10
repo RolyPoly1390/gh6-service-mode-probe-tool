@@ -156,7 +156,10 @@
 </div>
 
 <div class="panel">
-  <h2>Output</h2>
+  <div class="row" style="justify-content: space-between; align-items: center; margin-bottom: 8px;">
+    <h2 style="margin: 0;">Output</h2>
+    <button id="copyOutBtn" class="secondary">Copy</button>
+  </div>
   <pre class="out" id="out">Connect to the camera to get started.</pre>
 </div>
 
@@ -562,6 +565,32 @@ $('readBtn').addEventListener('click', doRead);
 $('dumpBtn').addEventListener('click', doDump);
 $('searchBtn').addEventListener('click', doSearch);
 $('writeBtn').addEventListener('click', doWrite);
+
+async function copyOutput() {
+  const text = out.textContent;
+  const btn = $('copyOutBtn');
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      // fallback for contexts without the async clipboard API (e.g. non-HTTPS file:// in some browsers)
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    const original = btn.textContent;
+    btn.textContent = 'Copied!';
+    setTimeout(() => { btn.textContent = original; }, 1500);
+  } catch (e) {
+    showErr('Copy failed: ' + (e.message || String(e)) + ' -- select the text manually instead.');
+  }
+}
+$('copyOutBtn').addEventListener('click', copyOutput);
 
 setConnected(false);
 </script>
