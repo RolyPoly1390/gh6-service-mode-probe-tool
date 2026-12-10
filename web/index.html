@@ -82,11 +82,18 @@
       This page talks to a Panasonic GH6's hidden <i>service-mode</i> USB interface, the same
       one the rest of the gh6-explorer project (the Termux CLI alongside this page, in
       <code>scripts/</code> and <code>gh6_explorer/</code>) uses. You need the camera already
-      switched into that mode before
-      connecting here &mdash; this page cannot put it into that mode itself, and the exact
-      button combination depends on firmware/region, so check the project's README/FINDINGS
-      docs for the sequence that worked for this model. Once it's in service mode and plugged
-      in over USB, come back here and hit Connect.
+      switched into that mode before connecting here &mdash; this page cannot put it into that
+      mode itself.
+      <ol style="margin: 8px 0 8px 18px; padding: 0;">
+        <li>Power the camera off.</li>
+        <li>Hold <b>Playback</b> + <b>AF ON</b> down while switching it back on, then release.</li>
+        <li>Plug it into USB (or leave it connected), then come back here and hit Connect.</li>
+      </ol>
+      This is the same button combination used to reach service mode on Panasonic's Lumix S5
+      (documented in that model's own unlock tool) and has been confirmed to work on the GH6
+      too. If it doesn't work on your specific body/firmware, a general vendor-support-mode
+      entry sequence likely differs by model/region, so treat this as a starting point rather
+      than a guarantee.
     </div>
   </details>
   <details>
