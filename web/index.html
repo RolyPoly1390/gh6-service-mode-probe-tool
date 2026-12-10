@@ -349,6 +349,18 @@ const AUTO_RECONNECT_DELAY_MS = 750;
 // better-performing setting, not a guess.
 const INTER_REQUEST_GAP_MS = 100;
 
+// Observed repeatedly in this browser tool: the stall point lands around
+// ~1024 successful halfword requests (~2048 bytes) since the last
+// connect/reconnect, fairly consistently, regardless of INTER_REQUEST_GAP_MS
+// pacing -- which points to a per-session REQUEST-COUNT ceiling rather than
+// a time-based cooldown. That matters operationally: if it's count-based,
+// waiting longer after hitting it (the exponential backoff below) is wasted
+// time, and only a fresh connection actually resets the count. Tracked here
+// so the log can warn before it happens and explain it plainly when it does.
+let requestsSinceConnect = 0;
+const APPROACHING_CEILING_WARNING_AT = 900;
+let warnedApproachingCeiling = false;
+
 async function openDevice(device) {
   await device.open();
   if (device.configuration === null) await device.selectConfiguration(1);
@@ -419,6 +431,11 @@ async function xfer(frame, replyLen) {
     await withTimeout(prepare(1), 'control transfer (prepare 1, reply)');
     const r = await withTimeout(dev.transferIn(epIn, replyLen), 'reply read');
     if (r.status !== 'ok') throw new Error('bad reply transfer');
+    requestsSinceConnect++;
+    if (!warnedApproachingCeiling && requestsSinceConnect >= APPROACHING_CEILING_WARNING_AT) {
+      warnedApproachingCeiling = true;
+      log(`(${requestsSinceConnect} requests since connecting -- approaching the ~1024-request ceiling this channel tends to hit. A stall soon would be expected, not a new problem.)`);
+    }
     return new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength);
   } catch (e) {
     if (e.message && e.message.startsWith('timed out waiting for')) {
@@ -446,6 +463,13 @@ async function connect() {
     const device = await navigator.usb.requestDevice({ filters: [{ vendorId: VID, productId: PID }] });
     await openDevice(device);
     grantedDevice = device;
+    // Reset the request-count tracker here, not on every silent auto-reconnect: the evidence
+    // so far is that reopening the USB device (what a silent reconnect does) does NOT actually
+    // clear whatever is counting on the camera's side -- only this, a real requestDevice() call
+    // (which in practice means the user reloaded/reconnected, often after a physical replug),
+    // has been observed to actually recover from the ceiling.
+    requestsSinceConnect = 0;
+    warnedApproachingCeiling = false;
     setConnected(true);
     clearLog();
     log(`Connected. Using endpoints out=${epOut} in=${epIn}.`);
@@ -495,6 +519,10 @@ async function doDump() {
         v = await read16(addr);
       } catch (e) {
         if (e.reconnected === true) {
+          if (requestsSinceConnect >= APPROACHING_CEILING_WARNING_AT) {
+            log(`  stopped at 0x${addr.toString(16)}: hit the known ~1024-request ceiling (${requestsSinceConnect} requests since connecting). Waiting longer here hasn't helped in testing -- replug the cable, then Connect again and resume from this address.`);
+            break;
+          }
           reconnectsWithoutProgress++;
           if (reconnectsWithoutProgress > MAX_RECONNECTS_WITHOUT_PROGRESS) {
             log(`  stopped: reconnected ${reconnectsWithoutProgress} times in a row without a single successful read at 0x${addr.toString(16)} -- this looks like a longer cooldown than we waited out, not an address problem`);
@@ -577,6 +605,10 @@ async function doSearch() {
         v = await read16(addr);
       } catch (e) {
         if (e.reconnected === true) {
+          if (requestsSinceConnect >= APPROACHING_CEILING_WARNING_AT) {
+            log(`  stopped at 0x${addr.toString(16)}: hit the known ~1024-request ceiling (${requestsSinceConnect} requests since connecting). Waiting longer here hasn't helped in testing -- replug the cable, then Connect again and resume from this address.`);
+            break;
+          }
           reconnectsWithoutProgress++;
           if (reconnectsWithoutProgress > MAX_RECONNECTS_WITHOUT_PROGRESS) {
             log(`  stopped: reconnected ${reconnectsWithoutProgress} times in a row without a single successful read at 0x${addr.toString(16)} -- this looks like a longer cooldown than we waited out, not an address problem`);
