@@ -122,13 +122,9 @@
 <div class="panel">
   <h2>Search a range for a byte pattern</h2>
   <div class="row">
-    <div class="field">
-      <label>Start address (hex)</label>
-      <input type="text" id="searchAddr" placeholder="0x11da5c000">
-    </div>
-    <div class="field">
-      <label>Length in bytes (hex)</label>
-      <input type="text" id="searchLen" placeholder="0x2000" value="0x2000">
+    <div class="field" style="flex: 2;">
+      <label>Range: start, length, end (hex, space or comma separated)</label>
+      <input type="text" id="searchRange" placeholder="0x11da5c000 0x2000 0x11da5e000">
     </div>
     <div class="field">
       <label>Pattern (hex bytes, no spaces &mdash; e.g. UTF-16LE "Setup")</label>
@@ -445,11 +441,26 @@ async function doDump() {
   } catch (e) { showErr(e.message || String(e)); }
 }
 
+function parseRange(s) {
+  const tokens = (s || '').trim().split(/[\s,]+/).filter(Boolean);
+  if (tokens.length !== 2 && tokens.length !== 3) {
+    throw new Error('range: enter 2 hex values (start, end) or 3 (start, length, end), space or comma separated');
+  }
+  const vals = tokens.map((t, i) => parseHex(t, `range value ${i + 1}`));
+  const start = vals[0];
+  const end = vals[vals.length - 1];
+  if (end <= start) throw new Error(`range: end (0x${end.toString(16)}) must be after start (0x${start.toString(16)})`);
+  const lenFromEnds = end - start;
+  if (vals.length === 3 && vals[1] !== lenFromEnds) {
+    log(`Note: given length 0x${vals[1].toString(16)} doesn't match end-start (0x${lenFromEnds.toString(16)}) -- using end-start.`);
+  }
+  return { start, lenBytes: Number(lenFromEnds) };
+}
+
 async function doSearch() {
   clearErr();
   try {
-    const start = parseHex($('searchAddr').value, 'start address');
-    const lenBytes = Number(parseHex($('searchLen').value, 'length'));
+    const { start, lenBytes } = parseRange($('searchRange').value);
     const patternHex = ($('searchPattern').value || '').trim();
     if (!/^[0-9a-fA-F]+$/.test(patternHex) || patternHex.length % 2 !== 0) {
       throw new Error('pattern must be hex bytes, even length, no spaces');
