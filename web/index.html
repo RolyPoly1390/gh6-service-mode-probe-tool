@@ -279,12 +279,61 @@ async function withTimeout(promise, label) {
   }
 }
 
+let grantedDevice = null; // the WebUSB device object the picker returned once; reused for silent reopen
+const AUTO_RECONNECT_ATTEMPTS = 8;
+const AUTO_RECONNECT_DELAY_MS = 750;
+
+async function openDevice(device) {
+  await device.open();
+  if (device.configuration === null) await device.selectConfiguration(1);
+  await device.claimInterface(0);
+  epOut = 1; epIn = 2;
+  for (const iface of device.configuration.interfaces) {
+    for (const ep of iface.alternate.endpoints) {
+      if (ep.type === 'bulk' && ep.direction === 'out') epOut = ep.endpointNumber;
+      if (ep.type === 'bulk' && ep.direction === 'in') epIn = ep.endpointNumber;
+    }
+  }
+  dev = device;
+}
+
+// Reopens the same physical device WITHOUT showing the picker dialog again.
+// Only works for a device the picker already granted access to earlier in
+// this page's lifetime (getDevices() only returns already-granted devices,
+// and never prompts) -- so this silently fails (returns false) if the
+// camera was never connected via the picker, or if the browser/OS revoked
+// the grant (e.g. the camera was swapped for a different physical unit).
+async function reconnectSilently() {
+  if (!navigator.usb || !grantedDevice) return false;
+  try {
+    const devices = await navigator.usb.getDevices();
+    const match = devices.find(d => d.vendorId === VID && d.productId === PID &&
+      (!grantedDevice.serialNumber || d.serialNumber === grantedDevice.serialNumber));
+    if (!match) return false;
+    await openDevice(match);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 async function forceDisconnectAfterStall(reason) {
   const staleDev = dev;
   dev = null;
   setConnected(false);
   try { await staleDev.close(); } catch (e) { /* expected: this is what unsticks the hung transfer */ }
-  log(`Connection dropped: ${reason}. Click Connect to resume -- no need to replug the cable unless that doesn't work.`);
+  log(`Connection dropped: ${reason}. Attempting silent auto-reconnect...`);
+  for (let i = 1; i <= AUTO_RECONNECT_ATTEMPTS; i++) {
+    await new Promise((res) => setTimeout(res, AUTO_RECONNECT_DELAY_MS));
+    if (await reconnectSilently()) {
+      setConnected(true);
+      log(`Reconnected automatically (attempt ${i}/${AUTO_RECONNECT_ATTEMPTS}). Resuming...`);
+      return true;
+    }
+    log(`  auto-reconnect attempt ${i}/${AUTO_RECONNECT_ATTEMPTS} failed, retrying...`);
+  }
+  log('Auto-reconnect gave up. Click Connect to resume manually -- if that also fails, the cable may need a physical replug.');
+  return false;
 }
 
 async function prepare(index) {
@@ -307,7 +356,7 @@ async function xfer(frame, replyLen) {
     return new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength);
   } catch (e) {
     if (e.message && e.message.startsWith('timed out waiting for')) {
-      await forceDisconnectAfterStall(e.message);
+      e.reconnected = await forceDisconnectAfterStall(e.message);
     }
     throw e;
   }
@@ -329,17 +378,8 @@ async function connect() {
   try {
     if (!navigator.usb) throw new Error('WebUSB is not available in this browser. Use Chrome or Edge.');
     const device = await navigator.usb.requestDevice({ filters: [{ vendorId: VID, productId: PID }] });
-    await device.open();
-    if (device.configuration === null) await device.selectConfiguration(1);
-    await device.claimInterface(0);
-    epOut = 1; epIn = 2;
-    for (const iface of device.configuration.interfaces) {
-      for (const ep of iface.alternate.endpoints) {
-        if (ep.type === 'bulk' && ep.direction === 'out') epOut = ep.endpointNumber;
-        if (ep.type === 'bulk' && ep.direction === 'in') epIn = ep.endpointNumber;
-      }
-    }
-    dev = device;
+    await openDevice(device);
+    grantedDevice = device;
     setConnected(true);
     clearLog();
     log(`Connected. Using endpoints out=${epOut} in=${epIn}.`);
@@ -382,11 +422,12 @@ async function doDump() {
     const bytes = [];
     let addr = start;
     for (let i = 0; i < nHalf; i++) {
-      if (!dev) { log(`  stopped: connection was dropped (forced disconnect after a stall) -- reconnect, then resume from 0x${addr.toString(16)}`); break; }
       let v;
       try {
         v = await read16(addr);
       } catch (e) {
+        if (e.reconnected === true) { i--; continue; } // auto-recovered mid-stall; retry this halfword
+        if (e.reconnected === false) { log(`  stopped: lost connection and auto-reconnect gave up at 0x${addr.toString(16)}`); break; }
         log(`  stopped early at 0x${addr.toString(16)}: ${e.message}`);
         break;
       }
@@ -423,12 +464,12 @@ async function doSearch() {
     let stalled = 0;
     for (let i = 0; i < nHalf; ) {
       let v;
-      if (!dev) { log(`  stopped: connection was dropped (forced disconnect after a stall) -- reconnect, then resume from 0x${addr.toString(16)}`); break; }
       try {
         v = await read16(addr);
       } catch (e) {
+        if (e.reconnected === true) { continue; } // auto-recovered mid-stall; retry this halfword, doesn't count against the stall budget
+        if (e.reconnected === false) { log(`  stopped: lost connection and auto-reconnect gave up at 0x${addr.toString(16)}`); break; }
         stalled++;
-        if (!dev) { log(`  stopped: connection was dropped (forced disconnect after a stall) -- reconnect, then resume from 0x${addr.toString(16)}`); break; }
         if (stalled > 5) { log(`  stopped: repeated failures at 0x${addr.toString(16)}: ${e.message}`); break; }
         log(`  retry at 0x${addr.toString(16)} (${stalled}/5): ${e.message}`);
         await new Promise((res) => setTimeout(res, 500));
