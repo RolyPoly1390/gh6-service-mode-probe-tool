@@ -394,6 +394,50 @@
   </div>
 
   <div class="panel">
+    <h2>Patches <span style="color:var(--muted); font-weight:400; font-size:12px;">(save &amp; apply a set of writes together)</span></h2>
+    <p style="font-size:12.5px; color:var(--muted); margin: 0 0 10px;">
+      Build a list of address/expected/new-value entries (same safety rule as a single write: each
+      one verifies the current value before writing, and verifies the write afterward). Save the
+      list locally to reapply later, or load one you saved before &mdash; nothing here is ever
+      written to the camera until you click Apply.
+    </p>
+    <div class="row" style="align-items:end;">
+      <div class="field">
+        <label>Label</label>
+        <input type="text" id="patchLabel" placeholder="e.g. 'branch patch'">
+      </div>
+      <div class="field">
+        <label>Address (hex)</label>
+        <input type="text" id="patchAddr" placeholder="0x11fbfbd60">
+      </div>
+      <div class="field">
+        <label>Expected current value (hex)</label>
+        <input type="text" id="patchExpect" placeholder="0x0000">
+      </div>
+      <div class="field">
+        <label>New value (hex)</label>
+        <input type="text" id="patchNew" placeholder="0xdead">
+      </div>
+      <button id="patchAddBtn" class="secondary">Add to list</button>
+    </div>
+    <div id="patchListBox" style="margin: 8px 0;"></div>
+    <div class="row" style="align-items:end;">
+      <button id="patchCheckBtn" class="secondary">Check current values (read-only)</button>
+      <button id="patchApplyBtn" class="danger">Apply all</button>
+      <button id="patchClearBtn" class="secondary">Clear list</button>
+    </div>
+    <div class="row" style="align-items:end; margin-top:10px;">
+      <div class="field">
+        <label>Save this list as a named patch set</label>
+        <input type="text" id="patchSetName" placeholder="e.g. 'my test patches'">
+      </div>
+      <button id="patchSetSaveBtn" class="secondary">Save set</button>
+    </div>
+    <div style="font-size:12.5px; color:var(--muted); margin-bottom:6px;">Saved patch sets (per-browser, local only):</div>
+    <div class="row" id="patchSetRow"></div>
+  </div>
+
+  <div class="panel">
     <div class="row" style="justify-content: space-between; align-items: center; margin-bottom: 8px;">
       <h2 style="margin: 0;">Output</h2>
       <button id="copyOutBtn" class="secondary">Copy</button>
@@ -873,6 +917,22 @@ async function doDiffCapture(which) {
   } catch (e) { showErr(e.message || String(e)); }
 }
 
+// Shared by the single-value Write panel and the Patches panel: verifies the
+// current value matches `expect` before writing, then verifies the write by
+// reading back afterward. Throws (never writes) if either check fails.
+async function writeVerified(va, expect, next) {
+  const cur = await read16(va);
+  if (cur !== expect) {
+    throw new Error(`current value is 0x${cur.toString(16).padStart(4,'0')}, not the expected 0x${expect.toString(16).padStart(4,'0')} -- aborting, nothing written`);
+  }
+  await write16(va, next);
+  const after = await read16(va);
+  if (after !== next) {
+    throw new Error(`wrote OK but read back 0x${after.toString(16).padStart(4,'0')} instead of 0x${next.toString(16).padStart(4,'0')}`);
+  }
+  return cur;
+}
+
 async function doWrite() {
   clearErr();
   try {
@@ -880,18 +940,185 @@ async function doWrite() {
     const expect = Number(parseHex($('writeExpect').value, 'expected value'));
     const next = Number(parseHex($('writeNew').value, 'new value'));
     if (!confirm(`Write 0x${next.toString(16)} to 0x${va.toString(16)}?\n\nThis will first verify the current value is 0x${expect.toString(16)} and abort if it isn't.`)) return;
-    const cur = await read16(va);
-    if (cur !== expect) {
-      throw new Error(`current value is 0x${cur.toString(16).padStart(4,'0')}, not the expected 0x${expect.toString(16).padStart(4,'0')} -- aborting, nothing written`);
-    }
-    await write16(va, next);
-    const after = await read16(va);
-    if (after !== next) {
-      throw new Error(`wrote OK but read back 0x${after.toString(16).padStart(4,'0')} instead of 0x${next.toString(16).padStart(4,'0')}`);
-    }
+    const cur = await writeVerified(va, expect, next);
     log(`0x${va.toString(16)}: 0x${cur.toString(16).padStart(4,'0')} -> 0x${next.toString(16).padStart(4,'0')} (confirmed by read-back)`);
   } catch (e) { showErr(e.message || String(e)); }
 }
+
+// ---- Patches: a named, savable list of {label, addr, expect, next} entries ----
+// applied together with the same read->verify->write->verify logic as a
+// single write, one entry at a time, stopping at the first failure.
+let currentPatches = []; // { label: string, addr: BigInt, expect: number, next: number }
+const PATCH_SETS_KEY = 'gh6-explorer-patch-sets';
+
+function loadPatchSets() {
+  try {
+    const raw = localStorage.getItem(PATCH_SETS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+  } catch (e) {
+    return {}; // private browsing, blocked storage, or corrupt data -- just start empty
+  }
+}
+
+function savePatchSets(sets) {
+  try { localStorage.setItem(PATCH_SETS_KEY, JSON.stringify(sets)); } catch (e) { /* best-effort only */ }
+}
+
+function renderPatchList() {
+  const box = $('patchListBox');
+  box.innerHTML = '';
+  if (currentPatches.length === 0) {
+    box.textContent = 'No patches in the list yet.';
+    box.style.color = 'var(--muted)';
+    box.style.fontSize = '12.5px';
+    return;
+  }
+  box.style.color = '';
+  box.style.fontSize = '';
+  const table = document.createElement('div');
+  currentPatches.forEach((p, i) => {
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.style.marginBottom = '4px';
+    row.style.alignItems = 'center';
+    const text = document.createElement('span');
+    text.style.fontFamily = 'ui-monospace, Menlo, monospace';
+    text.style.fontSize = '12.5px';
+    text.textContent = `${i + 1}. [${p.label || 'unlabeled'}] 0x${p.addr.toString(16)}: expect 0x${p.expect.toString(16).padStart(4,'0')} -> 0x${p.next.toString(16).padStart(4,'0')}`;
+    const rm = document.createElement('button');
+    rm.type = 'button';
+    rm.className = 'secondary';
+    rm.textContent = '×';
+    rm.style.fontSize = '12.5px';
+    rm.style.padding = '4px 8px';
+    rm.addEventListener('click', () => { currentPatches.splice(i, 1); renderPatchList(); });
+    row.appendChild(text);
+    row.appendChild(rm);
+    table.appendChild(row);
+  });
+  box.appendChild(table);
+}
+
+function addPatchFromFields() {
+  clearErr();
+  try {
+    const label = ($('patchLabel').value || '').trim();
+    const addr = parseHex($('patchAddr').value, 'address');
+    const expect = Number(parseHex($('patchExpect').value, 'expected value'));
+    const next = Number(parseHex($('patchNew').value, 'new value'));
+    currentPatches.push({ label, addr, expect, next });
+    renderPatchList();
+    $('patchLabel').value = ''; $('patchAddr').value = ''; $('patchExpect').value = ''; $('patchNew').value = '';
+  } catch (e) { showErr(e.message || String(e)); }
+}
+
+async function doPatchCheck() {
+  clearErr();
+  if (currentPatches.length === 0) { showErr('no patches in the list to check'); return; }
+  log(`Checking current values for ${currentPatches.length} patch(es) (read-only, nothing written)...`);
+  for (const p of currentPatches) {
+    try {
+      const cur = await read16(p.addr);
+      const match = cur === p.expect;
+      log(`  [${p.label || 'unlabeled'}] 0x${p.addr.toString(16)}: currently 0x${cur.toString(16).padStart(4,'0')} ${match ? '(matches expected -- safe to apply)' : `(does NOT match expected 0x${p.expect.toString(16).padStart(4,'0')} -- applying would abort here)`}`);
+    } catch (e) {
+      log(`  [${p.label || 'unlabeled'}] 0x${p.addr.toString(16)}: read failed -- ${e.message}`);
+    }
+  }
+}
+
+async function doPatchApply() {
+  clearErr();
+  if (currentPatches.length === 0) { showErr('no patches in the list to apply'); return; }
+  const summary = currentPatches.map((p, i) => `${i + 1}. [${p.label || 'unlabeled'}] 0x${p.addr.toString(16)}: expect 0x${p.expect.toString(16).padStart(4,'0')} -> 0x${p.next.toString(16).padStart(4,'0')}`).join('\n');
+  if (!confirm(`Apply ${currentPatches.length} patch(es) in order?\n\n${summary}\n\nEach one verifies its expected current value first and aborts the whole batch on the first mismatch or failure.`)) return;
+  log(`Applying ${currentPatches.length} patch(es)...`);
+  let applied = 0;
+  for (const p of currentPatches) {
+    try {
+      const cur = await writeVerified(p.addr, p.expect, p.next);
+      log(`  [${p.label || 'unlabeled'}] 0x${p.addr.toString(16)}: 0x${cur.toString(16).padStart(4,'0')} -> 0x${p.next.toString(16).padStart(4,'0')} (confirmed by read-back)`);
+      applied++;
+    } catch (e) {
+      log(`  [${p.label || 'unlabeled'}] 0x${p.addr.toString(16)}: FAILED -- ${e.message}`);
+      log(`Stopped after ${applied}/${currentPatches.length} patch(es) applied.`);
+      showErr(`Patch batch stopped: ${e.message}`);
+      return;
+    }
+  }
+  log(`All ${applied}/${currentPatches.length} patch(es) applied successfully.`);
+}
+
+function buildPatchSetButtons() {
+  const row = $('patchSetRow');
+  row.innerHTML = '';
+  const sets = loadPatchSets();
+  const names = Object.keys(sets);
+  if (names.length === 0) {
+    row.textContent = 'None saved yet.';
+    row.style.color = 'var(--muted)';
+    row.style.fontSize = '12.5px';
+    return;
+  }
+  row.style.color = ''; row.style.fontSize = '';
+  for (const name of names) {
+    const wrap = document.createElement('span');
+    wrap.style.display = 'inline-flex';
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'secondary';
+    b.style.fontSize = '12.5px';
+    b.style.padding = '6px 10px';
+    b.textContent = `Load "${name}" (${sets[name].length})`;
+    b.addEventListener('click', () => {
+      currentPatches = sets[name].map(p => ({ label: p.label, addr: BigInt(p.addr), expect: p.expect, next: p.next }));
+      renderPatchList();
+      log(`Loaded patch set "${name}" (${currentPatches.length} patch(es)).`);
+    });
+    const rm = document.createElement('button');
+    rm.type = 'button';
+    rm.className = 'secondary';
+    rm.textContent = '×';
+    rm.title = `Delete patch set "${name}"`;
+    rm.style.fontSize = '12.5px';
+    rm.style.padding = '6px 8px';
+    rm.style.marginLeft = '-1px';
+    rm.addEventListener('click', () => {
+      const remaining = loadPatchSets();
+      delete remaining[name];
+      savePatchSets(remaining);
+      buildPatchSetButtons();
+    });
+    wrap.appendChild(b);
+    wrap.appendChild(rm);
+    row.appendChild(wrap);
+  }
+}
+buildPatchSetButtons();
+
+function savePatchSet() {
+  clearErr();
+  try {
+    const name = ($('patchSetName').value || '').trim();
+    if (!name) throw new Error('give the patch set a name first');
+    if (currentPatches.length === 0) throw new Error('no patches in the list to save');
+    const sets = loadPatchSets();
+    sets[name] = currentPatches.map(p => ({ label: p.label, addr: '0x' + p.addr.toString(16), expect: p.expect, next: p.next }));
+    savePatchSets(sets);
+    buildPatchSetButtons();
+    $('patchSetName').value = '';
+    log(`Saved patch set "${name}" (${currentPatches.length} patch(es)).`);
+  } catch (e) { showErr(e.message || String(e)); }
+}
+
+renderPatchList();
+$('patchAddBtn').addEventListener('click', addPatchFromFields);
+$('patchCheckBtn').addEventListener('click', doPatchCheck);
+$('patchApplyBtn').addEventListener('click', doPatchApply);
+$('patchClearBtn').addEventListener('click', () => { currentPatches = []; renderPatchList(); });
+$('patchSetSaveBtn').addEventListener('click', savePatchSet);
 
 $('connectBtn').addEventListener('click', connect);
 $('disconnectBtn').addEventListener('click', disconnect);
