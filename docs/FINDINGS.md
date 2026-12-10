@@ -480,3 +480,28 @@ of successful requests since the last real connect, warn as it
 approaches ~900-1000, and once a stall happens past that point, skip the
 long exponential backoff entirely and tell the user directly to replug
 rather than grinding through retries that the evidence says won't help.
+
+## Service mode confirmed visually via the Setup menu
+
+Independent of the USB opcode behavior, entering service mode (power off,
+hold Playback + AF ON while powering back on) was confirmed visually on
+this GH6 by comparing the on-screen Setup ("wrench") menu's last page in
+normal mode vs. after the entry sequence:
+
+- **Normal mode**: a single "Others" page -- Clock Set, Time Zone, System
+  Frequency, Pixel Refresh, Sensor Cleaning, Language, Firmware Version,
+  Regis. at CLUB Panasonic. No second page.
+- **Service mode**: the same page splits into "Others 1" (same items as
+  above) and a new **"Others 2"** page with five additional entries not
+  present in normal mode: Approved Regulations, ROM BACKUP, Language
+  Change, SCREEN CAPTURE, VERSION INFO DISP, ERR CODE DISP (the last
+  three shown as OFF toggles).
+
+This gives a camera-menu-level confirmation of service mode that's
+independent of the USB protocol work -- useful as a sanity check before
+connecting, and a signal other GH6 owners without a USB rig can use to
+verify the entry sequence works on their unit. ROM BACKUP in particular
+may be worth investigating separately as a menu-driven firmware dump
+path (likely writes to the SD card rather than being interceptable over
+USB), and SCREEN CAPTURE (if togglable) may allow grabbing the on-screen
+display without any USB tooling at all.
