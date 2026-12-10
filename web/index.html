@@ -22,6 +22,13 @@
     padding: 14px; margin-bottom: 14px;
   }
   .panel h2 { font-size: 14px; margin: 0 0 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  /* Stays pinned to the top of the viewport while the rest of the page scrolls,
+     so connection state, the request-ceiling gauge, and the latest log line are
+     always visible without scrolling back up to check them. */
+  .hud {
+    position: sticky; top: 8px; z-index: 20;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.45);
+  }
   button {
     background: var(--accent); color: #05101f; border: none; border-radius: 8px;
     padding: 10px 14px; font-size: 14px; font-weight: 600; cursor: pointer;
@@ -282,12 +289,13 @@
 </div>
 
 <div id="toolView" style="display:none;">
-  <div class="panel">
-    <div class="row" style="justify-content: space-between; align-items: center;">
+  <div class="panel hud">
+    <div class="row" style="justify-content: space-between; align-items: center; margin-bottom: 0;">
       <span class="status"><span id="statusDot" class="dot"></span><span id="statusText">Not connected</span></span>
       <span id="reqGauge" style="color: var(--muted); font-size: 12.5px;"></span>
       <button id="disconnectBtn" class="secondary">Disconnect</button>
     </div>
+    <div id="hudLast" style="font-size:12px; color:var(--muted); margin-top:6px; font-family:ui-monospace,Menlo,monospace; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></div>
   </div>
 
   <div class="panel">
@@ -472,8 +480,21 @@ function log(msg) {
   const stamped = String(msg).split('\n').map(line => `[${timestamp()}] ${line}`).join('\n');
   out.textContent += (out.textContent.endsWith('\n') || out.textContent === '' ? '' : '\n') + stamped;
   out.scrollTop = out.scrollHeight;
+  updateHudLast(String(msg));
 }
-function clearLog() { out.textContent = ''; }
+
+// Shows the most recent log line in the sticky HUD, so it's visible without
+// scrolling down to Output. Takes the LAST non-empty line of a multi-line
+// message (usually the most meaningful one -- e.g. a dump/search's final
+// summary line rather than its first progress line).
+function updateHudLast(msg) {
+  const el = $('hudLast');
+  if (!el) return;
+  const lines = msg.split('\n').map(l => l.trim()).filter(Boolean);
+  const last = lines[lines.length - 1] || '';
+  el.textContent = last ? `Last: ${timestamp()} ${last}` : '';
+}
+function clearLog() { out.textContent = ''; const el = $('hudLast'); if (el) el.textContent = ''; }
 function showErr(msg) { errBox.textContent = msg; errBox.style.display = 'block'; }
 function clearErr() { errBox.style.display = 'none'; errBox.textContent = ''; }
 
