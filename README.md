@@ -48,6 +48,27 @@ Built-in search presets (common bitrates, file signatures, a few GH7-specific st
 as a cross-check) live in `presets.json` next to the page, and can be edited directly, or
 replaced/extended via the page's own Import/Export buttons — no code changes needed.
 
+## Known limits over USB
+
+- **Per-click dump cap:** the Dump panel reads at most `0x800` halfwords
+  (2048 halfwords / 4096 bytes) in one click. This is just a UI-level sanity
+  cap, not a protocol limit — click Dump again (or page forward) to read
+  further.
+- **Per-connection request ceiling:** measured repeatedly on a real GH6, the
+  WebUSB channel reliably stalls after roughly **~1024 successful halfword
+  reads (~2048 bytes) since the last connect**, regardless of how the
+  requests are paced. That points to a per-session request-count ceiling
+  rather than a time-based cooldown, so waiting longer after it trips
+  doesn't help — only reconnecting does. The tool tracks this with a live
+  "Requests: n / ~1024" gauge and warns once you pass 900.
+- **Inter-request pacing:** each read/write is paced ~100ms apart. Stress
+  testing showed ~20ms pacing tends to trip the ceiling after only
+  250–650 requests, while ~100ms reliably gets 1000+ requests before
+  tripping it — so 100ms is a validated, better-performing setting, not an
+  arbitrary default.
+
+See the in-page "Learn more" panel for more detail and the exact numbers.
+
 ## Safety
 
 This is read-only by default. The two opcodes above are the only ones this page will ever
