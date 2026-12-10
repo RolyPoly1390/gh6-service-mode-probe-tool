@@ -927,6 +927,22 @@ const BITRATE_PRESETS = [
   ['200M', '00c2eb0b'],
   ['400M', '0084d717'],
 ];
+// From the GH7 unlocker project's "5.1K 3:2" video-mode mod: it repurposes an
+// already-present-but-hidden GH7 Rec Quality QID slot and relabels it with
+// these strings. GH6 has a different sensor and firmware layout (GH7's own
+// signature addresses read back unmapped on this GH6 -- see docs/FINDINGS.md),
+// so there's no real reason to expect this literal GH7 resolution/text to
+// exist here too. Included as a cheap, zero-cost check (multi-pattern search
+// costs the same either way) in case any shared asset string happens to
+// match -- not expected to hit, but costs nothing extra to try.
+const GH7_5K1_PRESETS = [
+  ['"5.1K" (ascii)', '352e314b'],
+  ['"5.1K" (utf16le)', '35002e0031004b00'],
+  ['"5088x3392" (ascii)', '353038387833333932'],
+  ['"5088x3392" (utf16le)', '350030003800380078003300330039003200'],
+  ['"5088x3392(3:2)" (ascii)', '35303838783333393228333a3229'],
+  ['GH7 UI bracket string (utf16le)', '2a2035002e0031004b00280033003a00320029002c20'],
+];
 
 function applyPreset(hex) {
   const el = $('searchPattern');
@@ -965,12 +981,14 @@ function buildPresetButtons() {
     b.addEventListener('click', () => applyPreset(hex));
     return b;
   };
-  const allHex = [...BITRATE_PRESETS, ...FILE_SIGNATURE_PRESETS].map(p => p[1]).join('|');
-  row.appendChild(makeBtn('Everything (19)', allHex, 'Checks every built-in bitrate constant and file signature in one pass'));
+  const allHex = [...BITRATE_PRESETS, ...FILE_SIGNATURE_PRESETS, ...GH7_5K1_PRESETS].map(p => p[1]).join('|');
+  row.appendChild(makeBtn('Everything (25)', allHex, 'Checks every built-in bitrate constant, file signature, and GH7 5.1K string in one pass'));
   row.appendChild(makeBtn('All 5 bitrates', BITRATE_PRESETS.map(p => p[1]).join('|'), 'Checks all 5 common video bitrate constants in one pass'));
   for (const [label, hex] of BITRATE_PRESETS) row.appendChild(makeBtn(label, hex));
   row.appendChild(makeBtn('All file signatures', FILE_SIGNATURE_PRESETS.map(p => p[1]).join('|'), 'Checks every known file-magic signature in one pass'));
   for (const [label, hex] of FILE_SIGNATURE_PRESETS) row.appendChild(makeBtn(label, hex));
+  row.appendChild(makeBtn('All GH7 "5.1K" strings', GH7_5K1_PRESETS.map(p => p[1]).join('|'), 'Checks for the literal GH7 5.1K mod\'s resolution text, in case any shared asset string matches -- unlikely but free to check'));
+  for (const [label, hex] of GH7_5K1_PRESETS) row.appendChild(makeBtn(label, hex));
 
   const customPresets = loadCustomPresets();
   for (const { label, hex } of customPresets) {
