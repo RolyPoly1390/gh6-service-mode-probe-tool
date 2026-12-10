@@ -135,7 +135,7 @@
       Before connecting, check the camera's own Setup (wrench) menu &mdash; its last page looks
       different in service mode, no USB or computer needed:
     </p>
-    <svg viewBox="0 0 600 300" width="100%" style="max-width:600px; display:block; margin:0 auto;" role="img" aria-label="Comparison of the camera's Setup menu Others page in normal mode (one page, seven items, ending at Firmware Version) versus service mode (an 'Others 1' page with one extra item plus a new 'Others 2' page with six more: Approved Regulations, ROM BACKUP, Language Change, SCREEN CAPTURE, VERSION INFO DISP, ERR CODE DISP). Both screens show the same left-hand tab icons -- camera, video, gear, wrench (blue, selected), person, playback -- and the same Setup sub-tab icons, with the wrench-and-dots 'Others' icon highlighted orange in both, since this is the same menu location in both modes.">
+    <svg viewBox="0 0 600 300" width="100%" style="max-width:600px; display:block; margin:0 auto;" role="img" aria-label="Comparison of the camera's Setup menu Others page in normal mode (one page, seven items, ending at Firmware Version) versus service mode (an 'Others 1' page with one extra item plus a new 'Others 2' page with six more: Approved Regulations, ROM BACKUP, Language Change, SCREEN CAPTURE, VERSION INFO DISP, ERR CODE DISP). Both screens show the same left-hand main tab icons -- camera, video, gear, wrench (blue, selected), person, playback. The Setup sub-tab icons differ: normal mode has 5, ending in a single wrench-and-dots 'Others' icon highlighted orange; service mode has 6, with an added plain wrench for the new 'Others 1' page plus the wrench-and-dots icon (highlighted orange here) for 'Others 2'.">
       <defs>
         <symbol id="ic-camera" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><rect x="8" y="4" width="8" height="4" rx="1" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="13.5" r="3.6" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
         <symbol id="ic-video" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 10l5-3v10l-5-3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
@@ -147,10 +147,9 @@
         <symbol id="ic-export" viewBox="0 0 24 24"><path d="M12 3v10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7 8l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><rect x="4" y="15" width="16" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
         <symbol id="ic-box" viewBox="0 0 24 24"><path d="M4 8l8-4 8 4-8 4-8-4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M4 8v8l8 4 8-4V8" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 12v8" stroke="currentColor" stroke-width="2"/></symbol>
         <symbol id="ic-wifi" viewBox="0 0 24 24"><path d="M4 10a12 12 0 0116 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7 13.5a7.5 7.5 0 0110 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="18" r="1.4" fill="currentColor"/></symbol>
-        <!-- Reusable "tab rail" of sidebar icons, identical on both screens since both -->
-        <!-- are the same Setup > Others menu location -- only the content list differs. -->
-        <g id="tabrail">
-          <!-- main section tabs -->
+        <!-- Shared main-section tabs (camera/video/gear/wrench/person/play) -- identical -->
+        <!-- in both modes, since both screens are the same Setup location. -->
+        <g id="maintabs">
           <use href="#ic-camera" x="8" y="26" width="16" height="16" style="color:var(--muted)"/>
           <use href="#ic-video" x="8" y="50" width="16" height="16" style="color:var(--muted)"/>
           <use href="#ic-gear" x="8" y="74" width="16" height="16" style="color:var(--muted)"/>
@@ -158,13 +157,30 @@
           <use href="#ic-wrench" x="8" y="98" width="16" height="16" style="color:var(--accent)"/>
           <use href="#ic-person" x="8" y="122" width="16" height="16" style="color:var(--muted)"/>
           <use href="#ic-play" x="8" y="146" width="16" height="16" style="color:var(--muted)"/>
-          <!-- Setup sub-tabs (shown because the wrench main tab, above, is selected) -->
+        </g>
+        <!-- Normal mode: 5 Setup sub-tabs, ending in the single "Others" wrench+dots icon. -->
+        <g id="tabrail-normal">
+          <use href="#maintabs"/>
           <use href="#ic-export" x="36" y="26" width="16" height="16" style="color:var(--muted)"/>
           <use href="#ic-box" x="36" y="50" width="16" height="16" style="color:var(--muted)"/>
           <use href="#ic-wifi" x="36" y="74" width="16" height="16" style="color:var(--muted)"/>
           <use href="#ic-gear" x="36" y="98" width="16" height="16" style="color:var(--muted)"/>
           <rect x="34" y="120" width="20" height="20" rx="4" fill="var(--warn)"/>
           <use href="#ic-wrenchdots" x="36" y="122" width="16" height="16" style="color:#1a1206"/>
+          <line x1="62" y1="10" x2="62" y2="246" stroke="var(--border)"/>
+        </g>
+        <!-- Service mode: a 6th sub-tab appears -- "Others" splits into a plain wrench -->
+        <!-- ("Others 1", not currently open, so unhighlighted) and the wrench+dots icon -->
+        <!-- ("Others 2", open here, so highlighted orange like it is on the camera). -->
+        <g id="tabrail-service">
+          <use href="#maintabs"/>
+          <use href="#ic-export" x="36" y="26" width="16" height="16" style="color:var(--muted)"/>
+          <use href="#ic-box" x="36" y="50" width="16" height="16" style="color:var(--muted)"/>
+          <use href="#ic-wifi" x="36" y="74" width="16" height="16" style="color:var(--muted)"/>
+          <use href="#ic-gear" x="36" y="98" width="16" height="16" style="color:var(--muted)"/>
+          <use href="#ic-wrench" x="36" y="122" width="16" height="16" style="color:var(--muted)"/>
+          <rect x="34" y="144" width="20" height="20" rx="4" fill="var(--warn)"/>
+          <use href="#ic-wrenchdots" x="36" y="146" width="16" height="16" style="color:#1a1206"/>
           <line x1="62" y1="10" x2="62" y2="246" stroke="var(--border)"/>
         </g>
       </defs>
@@ -178,7 +194,7 @@
       <g transform="translate(10,10)">
         <text x="135" y="-2" text-anchor="middle" class="mtitle">NORMAL MODE</text>
         <rect x="0" y="6" width="270" height="250" rx="8" fill="#0b0e12" stroke="var(--border)"/>
-        <use href="#tabrail"/>
+        <use href="#tabrail-normal"/>
         <text x="70" y="28" class="mcap" fill="var(--warn)">Others</text>
         <line x1="70" y1="34" x2="256" y2="34" stroke="var(--warn)" stroke-width="1.5"/>
         <g font-size="12">
@@ -200,7 +216,7 @@
       <g transform="translate(320,10)">
         <text x="135" y="-2" text-anchor="middle" class="mtitle">SERVICE MODE</text>
         <rect x="0" y="6" width="270" height="250" rx="8" fill="#0b0e12" stroke="var(--accent)" stroke-width="1.5"/>
-        <use href="#tabrail"/>
+        <use href="#tabrail-service"/>
         <text x="70" y="28" class="mcap" fill="var(--warn)">Others 2</text>
         <line x1="70" y1="34" x2="256" y2="34" stroke="var(--warn)" stroke-width="1.5"/>
         <g font-size="12">
