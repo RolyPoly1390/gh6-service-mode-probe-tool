@@ -256,23 +256,61 @@ function checkFrame(rep, cls, op) {
   if (rep[n - 1] !== 0) throw new Error(`camera returned status 0x${rep[n-1].toString(16)}`);
 }
 
+const TRANSFER_TIMEOUT_MS = 4000;
+
+// WebUSB gives no way to cancel a single in-flight transfer. If the camera
+// never replies, the underlying transferIn()/transferOut() promise just
+// hangs forever -- so we race it against a timeout. If the timeout wins,
+// the device is almost certainly in the same kind of "stuck" state we saw
+// over Termux (no reply on the bulk endpoint at all), and the only way out
+// is a clean reconnect: calling device.close() forces any pending transfer
+// on it to reject, so we do that, drop our reference to it, and surface a
+// clear error telling the caller a fresh Connect is needed. This trades a
+// silently-frozen page for a loud, actionable failure.
+async function withTimeout(promise, label) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`timed out waiting for ${label} (camera not responding)`)), TRANSFER_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function forceDisconnectAfterStall(reason) {
+  const staleDev = dev;
+  dev = null;
+  setConnected(false);
+  try { await staleDev.close(); } catch (e) { /* expected: this is what unsticks the hung transfer */ }
+  log(`Connection dropped: ${reason}. Click Connect to resume -- no need to replug the cable unless that doesn't work.`);
+}
+
 async function prepare(index) {
   const r = await dev.controlTransferOut({ requestType: 'vendor', recipient: 'device', request: 0, value: 0, index });
   if (r.status !== 'ok') throw new Error('USB control transfer failed (prepare)');
 }
 
 async function xfer(frame, replyLen) {
-  await prepare(0);
-  const wr = await dev.transferOut(epOut, frame);
-  if (wr.status !== 'ok') throw new Error('USB write failed');
-  await new Promise((res) => setTimeout(res, 20));
-  await prepare(1);
-  const t = await dev.transferIn(epIn, 64);
-  if (t.status !== 'ok' || t.data.byteLength !== 1) throw new Error('bad class-marker reply');
-  await prepare(1);
-  const r = await dev.transferIn(epIn, replyLen);
-  if (r.status !== 'ok') throw new Error('bad reply transfer');
-  return new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength);
+  try {
+    await withTimeout(prepare(0), 'control transfer (prepare 0)');
+    const wr = await withTimeout(dev.transferOut(epOut, frame), 'bulk write');
+    if (wr.status !== 'ok') throw new Error('USB write failed');
+    await new Promise((res) => setTimeout(res, 20));
+    await withTimeout(prepare(1), 'control transfer (prepare 1)');
+    const t = await withTimeout(dev.transferIn(epIn, 64), 'class-marker read');
+    if (t.status !== 'ok' || t.data.byteLength !== 1) throw new Error('bad class-marker reply');
+    await withTimeout(prepare(1), 'control transfer (prepare 1, reply)');
+    const r = await withTimeout(dev.transferIn(epIn, replyLen), 'reply read');
+    if (r.status !== 'ok') throw new Error('bad reply transfer');
+    return new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength);
+  } catch (e) {
+    if (e.message && e.message.startsWith('timed out waiting for')) {
+      await forceDisconnectAfterStall(e.message);
+    }
+    throw e;
+  }
 }
 
 async function read16(va) {
