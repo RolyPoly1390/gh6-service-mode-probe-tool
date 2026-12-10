@@ -413,16 +413,26 @@ async function doDump() {
     log(`Dumping ${nHalf * 2} bytes from 0x${start.toString(16)}...`);
     const bytes = [];
     let addr = start;
+    let reconnectsWithoutProgress = 0;
+    const MAX_RECONNECTS_WITHOUT_PROGRESS = 6;
     for (let i = 0; i < nHalf; i++) {
       let v;
       try {
         v = await read16(addr);
       } catch (e) {
-        if (e.reconnected === true) { i--; continue; } // auto-recovered mid-stall; retry this halfword
+        if (e.reconnected === true) {
+          reconnectsWithoutProgress++;
+          if (reconnectsWithoutProgress > MAX_RECONNECTS_WITHOUT_PROGRESS) {
+            log(`  stopped: reconnected ${reconnectsWithoutProgress} times in a row without a single successful read at 0x${addr.toString(16)} -- this address itself may be the problem, not just channel noise`);
+            break;
+          }
+          i--; continue;
+        }
         if (e.reconnected === false) { log(`  stopped: lost connection and auto-reconnect gave up at 0x${addr.toString(16)}`); break; }
         log(`  stopped early at 0x${addr.toString(16)}: ${e.message}`);
         break;
       }
+      reconnectsWithoutProgress = 0;
       bytes.push(v & 0xFF, (v >> 8) & 0xFF);
       addr += 2n;
     }
@@ -470,12 +480,21 @@ async function doSearch() {
     const buf = [];
     let addr = start;
     let stalled = 0;
+    let reconnectsWithoutProgress = 0;
+    const MAX_RECONNECTS_WITHOUT_PROGRESS = 6;
     for (let i = 0; i < nHalf; ) {
       let v;
       try {
         v = await read16(addr);
       } catch (e) {
-        if (e.reconnected === true) { continue; } // auto-recovered mid-stall; retry this halfword, doesn't count against the stall budget
+        if (e.reconnected === true) {
+          reconnectsWithoutProgress++;
+          if (reconnectsWithoutProgress > MAX_RECONNECTS_WITHOUT_PROGRESS) {
+            log(`  stopped: reconnected ${reconnectsWithoutProgress} times in a row without a single successful read at 0x${addr.toString(16)} -- this address itself may be the problem, not just channel noise`);
+            break;
+          }
+          continue; // auto-recovered mid-stall; retry this halfword
+        }
         if (e.reconnected === false) { log(`  stopped: lost connection and auto-reconnect gave up at 0x${addr.toString(16)}`); break; }
         stalled++;
         if (stalled > 5) { log(`  stopped: repeated failures at 0x${addr.toString(16)}: ${e.message}`); break; }
@@ -484,6 +503,7 @@ async function doSearch() {
         continue;
       }
       stalled = 0;
+      reconnectsWithoutProgress = 0;
       buf.push(v & 0xFF, (v >> 8) & 0xFF);
       addr += 2n;
       i++;
