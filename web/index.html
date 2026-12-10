@@ -123,12 +123,8 @@
   <h2>Search a range for a byte pattern</h2>
   <div class="row">
     <div class="field" style="flex: 2;">
-      <label>Range: start, length, end (hex, space or comma separated)</label>
-      <input type="text" id="searchRange" placeholder="0x11da5c000 0x2000 0x11da5e000">
-    </div>
-    <div class="field">
-      <label>Pattern (hex bytes, no spaces &mdash; e.g. UTF-16LE "Setup")</label>
-      <input type="text" id="searchPattern" placeholder="530065007400750070">
+      <label>Start, [length,] end, pattern &mdash; hex, space or comma separated</label>
+      <input type="text" id="searchAll" placeholder="0x11da5c000 0x2000 0x11da5e000 00e1f505">
     </div>
     <button id="searchBtn" disabled>Search</button>
   </div>
@@ -441,12 +437,17 @@ async function doDump() {
   } catch (e) { showErr(e.message || String(e)); }
 }
 
-function parseRange(s) {
+function parseRangeAndPattern(s) {
   const tokens = (s || '').trim().split(/[\s,]+/).filter(Boolean);
-  if (tokens.length !== 2 && tokens.length !== 3) {
-    throw new Error('range: enter 2 hex values (start, end) or 3 (start, length, end), space or comma separated');
+  if (tokens.length < 3 || tokens.length > 4) {
+    throw new Error('enter "start end pattern" or "start length end pattern" -- addresses as 0x..., pattern as bare hex bytes');
   }
-  const vals = tokens.map((t, i) => parseHex(t, `range value ${i + 1}`));
+  const patternHex = tokens[tokens.length - 1];
+  if (!/^[0-9a-fA-F]+$/.test(patternHex) || patternHex.length % 2 !== 0) {
+    throw new Error('pattern must be hex bytes, even length, no 0x prefix, no spaces');
+  }
+  const rangeTokens = tokens.slice(0, -1);
+  const vals = rangeTokens.map((t, i) => parseHex(t, `range value ${i + 1}`));
   const start = vals[0];
   const end = vals[vals.length - 1];
   if (end <= start) throw new Error(`range: end (0x${end.toString(16)}) must be after start (0x${start.toString(16)})`);
@@ -454,17 +455,13 @@ function parseRange(s) {
   if (vals.length === 3 && vals[1] !== lenFromEnds) {
     log(`Note: given length 0x${vals[1].toString(16)} doesn't match end-start (0x${lenFromEnds.toString(16)}) -- using end-start.`);
   }
-  return { start, lenBytes: Number(lenFromEnds) };
+  return { start, lenBytes: Number(lenFromEnds), patternHex };
 }
 
 async function doSearch() {
   clearErr();
   try {
-    const { start, lenBytes } = parseRange($('searchRange').value);
-    const patternHex = ($('searchPattern').value || '').trim();
-    if (!/^[0-9a-fA-F]+$/.test(patternHex) || patternHex.length % 2 !== 0) {
-      throw new Error('pattern must be hex bytes, even length, no spaces');
-    }
+    const { start, lenBytes, patternHex } = parseRangeAndPattern($('searchAll').value);
     const pattern = [];
     for (let i = 0; i < patternHex.length; i += 2) pattern.push(parseInt(patternHex.substr(i, 2), 16));
 
