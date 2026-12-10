@@ -75,6 +75,61 @@
 </div>
 
 <div class="panel">
+  <h2>What this is / how to use it</h2>
+  <details open>
+    <summary>Getting the camera into service mode</summary>
+    <div style="margin-top:8px; color:var(--muted);">
+      This page talks to a Panasonic GH6's hidden <i>service-mode</i> USB interface, the same
+      one the rest of the gh6-explorer project (the Termux CLI alongside this page, in
+      <code>scripts/</code> and <code>gh6_explorer/</code>) uses. You need the camera already
+      switched into that mode before
+      connecting here &mdash; this page cannot put it into that mode itself, and the exact
+      button combination depends on firmware/region, so check the project's README/FINDINGS
+      docs for the sequence that worked for this model. Once it's in service mode and plugged
+      in over USB, come back here and hit Connect.
+    </div>
+  </details>
+  <details>
+    <summary>What's confirmed safe, and why</summary>
+    <div style="margin-top:8px; color:var(--muted);">
+      This tool only ever sends two USB vendor commands, both extensively validated against a
+      real GH6: a 16-byte halfword <b>read</b> (opcode <code>0x75</code>) and a 16-byte halfword
+      <b>write</b> to volatile DRAM (opcode <code>0x76</code>). It does not implement any other
+      opcode and never will from this page &mdash; a prior attempt at guessing an unconfirmed
+      "block read" opcode (borrowed from a different Panasonic model's unlock tool) caused a
+      real GH6 to power off mid-command. <b>Do not try to add new opcodes by guessing</b>;
+      anything not already confirmed read-only-safe on this exact model is a real risk to a
+      camera you need to keep using. Writes only ever target volatile DRAM, always require you
+      to state the value currently expected there (aborting if it doesn't match), and are wiped
+      by any power cycle &mdash; there is no way to make a change here survive a restart.
+    </div>
+  </details>
+  <details>
+    <summary>Known-good reference address</summary>
+    <div style="margin-top:8px; color:var(--muted);">
+      <code>0x11d7f0000</code> reads as <code>0x4f4c</code> ("LO" of a "LOAD" firmware-segment
+      header) on every GH6 this has been tested against. The page reads it automatically right
+      after connecting as a quick sanity check &mdash; if yours reads something else, this may
+      be a different firmware version or model than this tool was built against, so proceed
+      more cautiously (stick to reads until you've reconciled why it differs).
+    </div>
+  </details>
+  <details>
+    <summary>Why it stalls, and what the tool does about it</summary>
+    <div style="margin-top:8px; color:var(--muted);">
+      The camera's service-mode USB channel has a real, repeatable ceiling on how many requests
+      it answers before going briefly unresponsive &mdash; this isn't a bug in this page, it was
+      independently characterized and documented in the project's own stress testing. Most
+      stalls clear on their own: the page detects one (a request that doesn't get a reply within
+      a few seconds), silently reopens the same USB device, and resumes automatically with
+      backed-off retries. Occasionally that isn't enough and the channel needs a physical cable
+      replug to clear &mdash; if auto-reconnect gives up repeatedly with zero progress, that's
+      the next thing to try, then hit Connect again.
+    </div>
+  </details>
+</div>
+
+<div class="panel">
   <h2>Connection</h2>
   <div class="row">
     <button id="connectBtn">Connect to camera</button>
@@ -128,6 +183,10 @@
     </div>
     <button id="searchBtn" disabled>Search</button>
   </div>
+  <div style="font-size:12.5px; color:var(--muted); margin-bottom:8px;">
+    Presets fill in just the pattern part (click one, then add/edit the start/end address):
+  </div>
+  <div class="row" id="presetRow" style="margin-bottom:10px;"></div>
   <div style="font-size:12.5px; color:var(--muted);">
     Runs continuously until the range is covered or the channel errors out &mdash; no replug
     needed between chunks in a browser session (the page just keeps using the same connected
@@ -159,6 +218,7 @@
   <div class="row" style="justify-content: space-between; align-items: center; margin-bottom: 8px;">
     <h2 style="margin: 0;">Output</h2>
     <button id="copyOutBtn" class="secondary">Copy</button>
+    <button id="downloadOutBtn" class="secondary">Download log</button>
   </div>
   <pre class="out" id="out">Connect to the camera to get started.</pre>
 </div>
@@ -580,6 +640,62 @@ $('disconnectBtn').addEventListener('click', disconnect);
 $('readBtn').addEventListener('click', doRead);
 $('dumpBtn').addEventListener('click', doDump);
 $('searchBtn').addEventListener('click', doSearch);
+
+// Presets mirror scripts/scan_signatures.py's SIGNATURES list exactly, so a
+// match found here is directly comparable to one found over Termux, and
+// vice versa. Pattern-only buttons: clicking one replaces just the trailing
+// pattern token in the Search field, leaving any start/end you've already
+// typed alone.
+const FILE_SIGNATURE_PRESETS = [
+  ['JPEG (JFIF)', 'ffd8ffe0'],
+  ['JPEG (Exif)', 'ffd8ffe1'],
+  ['JPEG (generic)', 'ffd8ffdb'],
+  ['PNG', '89504e470d0a1a0a'],
+  ['GIF87a', '474946383761'],
+  ['GIF89a', '474946383961'],
+  ['ZIP', '504b0304'],
+  ['BMP', '424d'],
+  ['TIFF (LE)', '49492a00'],
+  ['TIFF (BE)', '4d4d002a'],
+  ['ELF', '7f454c46'],
+  ['RIFF (WAV/AVI)', '52494646'],
+  ['GZIP', '1f8b08'],
+  ['BDF font', '5354415254464f4e54'],
+];
+const BITRATE_PRESETS = [
+  ['72M', '00a24a04'],
+  ['100M', '00e1f505'],
+  ['150M', '80d1f008'],
+  ['200M', '00c2eb0b'],
+  ['400M', '0084d717'],
+];
+
+function applyPreset(hex) {
+  const el = $('searchAll');
+  const tokens = (el.value || '').trim().split(/[\s,]+/).filter(Boolean);
+  const rangeTokens = (tokens.length && !/^0x/i.test(tokens[tokens.length - 1])) ? tokens.slice(0, -1) : tokens;
+  el.value = (rangeTokens.length ? rangeTokens.join(' ') + ' ' : '') + hex;
+  el.focus();
+}
+
+(function buildPresetButtons() {
+  const row = $('presetRow');
+  const makeBtn = (label, hex, title) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'secondary';
+    b.style.fontSize = '12.5px';
+    b.style.padding = '6px 10px';
+    b.textContent = label;
+    if (title) b.title = title;
+    b.addEventListener('click', () => applyPreset(hex));
+    return b;
+  };
+  row.appendChild(makeBtn('All 5 bitrates', BITRATE_PRESETS.map(p => p[1]).join('|'), 'Checks all 5 common video bitrate constants in one pass'));
+  for (const [label, hex] of BITRATE_PRESETS) row.appendChild(makeBtn(label, hex));
+  row.appendChild(makeBtn('All file signatures', FILE_SIGNATURE_PRESETS.map(p => p[1]).join('|'), 'Checks every known file-magic signature in one pass'));
+  for (const [label, hex] of FILE_SIGNATURE_PRESETS) row.appendChild(makeBtn(label, hex));
+})();
 $('writeBtn').addEventListener('click', doWrite);
 
 function selectOutputText() {
@@ -630,6 +746,21 @@ async function copyOutput() {
   showErr('Automatic copy isn\'t allowed here (common when a page is opened straight from Downloads). The output text is now selected -- long-press it and choose Copy from your phone\'s own menu.');
 }
 $('copyOutBtn').addEventListener('click', copyOutput);
+
+function downloadOutput() {
+  const blob = new Blob([out.textContent], { type: 'text/plain' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  a.href = url;
+  a.download = `gh6-explorer-log-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.txt`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+$('downloadOutBtn').addEventListener('click', downloadOutput);
 
 setConnected(false);
 </script>
