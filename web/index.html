@@ -135,7 +135,39 @@
       Before connecting, check the camera's own Setup (wrench) menu &mdash; its last page looks
       different in service mode, no USB or computer needed:
     </p>
-    <svg viewBox="0 0 560 300" width="100%" style="max-width:560px; display:block; margin:0 auto;" role="img" aria-label="Comparison of the camera's Setup menu Others page in normal mode (one page, seven items, ending at Firmware Version) versus service mode (an 'Others 1' page with one extra item plus a new 'Others 2' page with six more: Approved Regulations, ROM BACKUP, Language Change, SCREEN CAPTURE, VERSION INFO DISP, ERR CODE DISP)">
+    <svg viewBox="0 0 600 300" width="100%" style="max-width:600px; display:block; margin:0 auto;" role="img" aria-label="Comparison of the camera's Setup menu Others page in normal mode (one page, seven items, ending at Firmware Version) versus service mode (an 'Others 1' page with one extra item plus a new 'Others 2' page with six more: Approved Regulations, ROM BACKUP, Language Change, SCREEN CAPTURE, VERSION INFO DISP, ERR CODE DISP). Both screens show the same left-hand tab icons -- camera, video, gear, wrench (blue, selected), person, playback -- and the same Setup sub-tab icons, with the wrench-and-dots 'Others' icon highlighted orange in both, since this is the same menu location in both modes.">
+      <defs>
+        <symbol id="ic-camera" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><rect x="8" y="4" width="8" height="4" rx="1" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="13.5" r="3.6" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+        <symbol id="ic-video" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 10l5-3v10l-5-3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+        <symbol id="ic-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-dasharray="2.1 2.5"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+        <symbol id="ic-wrench" viewBox="0 0 24 24"><path d="M15 4a4 4 0 00-5.3 4.7L4 14.4V19h4.6l5.7-5.7A4 4 0 0019 9l-3 3-2-2 3-3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+        <symbol id="ic-wrenchdots" viewBox="0 0 24 24"><path d="M14 3a4 4 0 00-5 4.6L4 12.3v3.3h3.3l4.7-4.7A4 4 0 0017 7l-2.6 2.6-1.7-1.7L15 5.3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="6" cy="20.3" r="1.1" fill="currentColor"/><circle cx="11" cy="20.3" r="1.1" fill="currentColor"/><circle cx="16" cy="20.3" r="1.1" fill="currentColor"/></symbol>
+        <symbol id="ic-person" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 20c0-4.4 3.6-7 8-7s8 2.6 8 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+        <symbol id="ic-play" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 8l6 4-6 4z" fill="currentColor"/></symbol>
+        <symbol id="ic-export" viewBox="0 0 24 24"><path d="M12 3v10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7 8l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><rect x="4" y="15" width="16" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+        <symbol id="ic-box" viewBox="0 0 24 24"><path d="M4 8l8-4 8 4-8 4-8-4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M4 8v8l8 4 8-4V8" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 12v8" stroke="currentColor" stroke-width="2"/></symbol>
+        <symbol id="ic-wifi" viewBox="0 0 24 24"><path d="M4 10a12 12 0 0116 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7 13.5a7.5 7.5 0 0110 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="18" r="1.4" fill="currentColor"/></symbol>
+        <!-- Reusable "tab rail" of sidebar icons, identical on both screens since both -->
+        <!-- are the same Setup > Others menu location -- only the content list differs. -->
+        <g id="tabrail">
+          <!-- main section tabs -->
+          <use href="#ic-camera" x="8" y="26" width="16" height="16" style="color:var(--muted)"/>
+          <use href="#ic-video" x="8" y="50" width="16" height="16" style="color:var(--muted)"/>
+          <use href="#ic-gear" x="8" y="74" width="16" height="16" style="color:var(--muted)"/>
+          <rect x="6" y="96" width="20" height="20" rx="4" fill="none" stroke="var(--accent)" stroke-width="1.5"/>
+          <use href="#ic-wrench" x="8" y="98" width="16" height="16" style="color:var(--accent)"/>
+          <use href="#ic-person" x="8" y="122" width="16" height="16" style="color:var(--muted)"/>
+          <use href="#ic-play" x="8" y="146" width="16" height="16" style="color:var(--muted)"/>
+          <!-- Setup sub-tabs (shown because the wrench main tab, above, is selected) -->
+          <use href="#ic-export" x="36" y="26" width="16" height="16" style="color:var(--muted)"/>
+          <use href="#ic-box" x="36" y="50" width="16" height="16" style="color:var(--muted)"/>
+          <use href="#ic-wifi" x="36" y="74" width="16" height="16" style="color:var(--muted)"/>
+          <use href="#ic-gear" x="36" y="98" width="16" height="16" style="color:var(--muted)"/>
+          <rect x="34" y="120" width="20" height="20" rx="4" fill="var(--warn)"/>
+          <use href="#ic-wrenchdots" x="36" y="122" width="16" height="16" style="color:#1a1206"/>
+          <line x1="62" y1="10" x2="62" y2="246" stroke="var(--border)"/>
+        </g>
+      </defs>
       <style>
         .mtitle { font: 700 13px -apple-system, sans-serif; fill: var(--muted); }
         .mitem { font: 12px -apple-system, sans-serif; fill: var(--text); }
@@ -144,42 +176,42 @@
       </style>
       <!-- Normal mode screen -->
       <g transform="translate(10,10)">
-        <text x="110" y="-2" text-anchor="middle" class="mtitle">NORMAL MODE</text>
-        <rect x="0" y="6" width="220" height="250" rx="8" fill="#0b0e12" stroke="var(--border)"/>
-        <text x="14" y="28" class="mcap" fill="var(--warn)">Others</text>
-        <line x1="14" y1="34" x2="206" y2="34" stroke="var(--warn)" stroke-width="1.5"/>
+        <text x="135" y="-2" text-anchor="middle" class="mtitle">NORMAL MODE</text>
+        <rect x="0" y="6" width="270" height="250" rx="8" fill="#0b0e12" stroke="var(--border)"/>
+        <use href="#tabrail"/>
+        <text x="70" y="28" class="mcap" fill="var(--warn)">Others</text>
+        <line x1="70" y1="34" x2="256" y2="34" stroke="var(--warn)" stroke-width="1.5"/>
         <g font-size="12">
-          <text x="14" y="54" class="mitem">Clock Set</text>
-          <text x="14" y="74" class="mitem">Time Zone</text>
-          <text x="14" y="94" class="mitem">System Frequency</text>
-          <text x="14" y="114" class="mitem">Pixel Refresh</text>
-          <text x="14" y="134" class="mitem">Sensor Cleaning</text>
-          <text x="14" y="154" class="mitem">Language</text>
-          <text x="14" y="174" class="mitem">Firmware Version</text>
+          <text x="70" y="54" class="mitem">Clock Set</text>
+          <text x="70" y="74" class="mitem">Time Zone</text>
+          <text x="70" y="94" class="mitem">System Frequency</text>
+          <text x="70" y="114" class="mitem">Pixel Refresh</text>
+          <text x="70" y="134" class="mitem">Sensor Cleaning</text>
+          <text x="70" y="154" class="mitem">Language</text>
+          <text x="70" y="174" class="mitem">Firmware Version</text>
         </g>
-        <text x="110" y="236" text-anchor="middle" class="mcap">one page only, ends here</text>
+        <text x="135" y="236" text-anchor="middle" class="mcap">one page only, ends here</text>
       </g>
       <!-- Arrow -->
-      <g transform="translate(240,120)">
-        <text x="40" y="5" text-anchor="middle" class="mcap">power off &rarr;</text>
-        <text x="40" y="20" text-anchor="middle" class="mcap">hold Playback+AF ON</text>
-        <text x="40" y="35" text-anchor="middle" class="mcap">&rarr; power on</text>
+      <g transform="translate(286,145)">
+        <text x="14" y="5" text-anchor="middle" class="mcap" font-size="18">&rarr;</text>
       </g>
       <!-- Service mode screen -->
-      <g transform="translate(330,10)">
-        <text x="110" y="-2" text-anchor="middle" class="mtitle">SERVICE MODE</text>
-        <rect x="0" y="6" width="220" height="250" rx="8" fill="#0b0e12" stroke="var(--accent)" stroke-width="1.5"/>
-        <text x="14" y="28" class="mcap" fill="var(--warn)">Others 2</text>
-        <line x1="14" y1="34" x2="206" y2="34" stroke="var(--warn)" stroke-width="1.5"/>
+      <g transform="translate(320,10)">
+        <text x="135" y="-2" text-anchor="middle" class="mtitle">SERVICE MODE</text>
+        <rect x="0" y="6" width="270" height="250" rx="8" fill="#0b0e12" stroke="var(--accent)" stroke-width="1.5"/>
+        <use href="#tabrail"/>
+        <text x="70" y="28" class="mcap" fill="var(--warn)">Others 2</text>
+        <line x1="70" y1="34" x2="256" y2="34" stroke="var(--warn)" stroke-width="1.5"/>
         <g font-size="12">
-          <text x="14" y="54" class="mitem extra">Approved Regulations</text>
-          <text x="14" y="74" class="mitem extra">ROM BACKUP</text>
-          <text x="14" y="94" class="mitem extra">Language Change</text>
-          <text x="14" y="114" class="mitem extra">SCREEN CAPTURE</text>
-          <text x="14" y="134" class="mitem extra">VERSION INFO DISP</text>
-          <text x="14" y="154" class="mitem extra">ERR CODE DISP</text>
+          <text x="70" y="54" class="mitem extra">Approved Regulations</text>
+          <text x="70" y="74" class="mitem extra">ROM BACKUP</text>
+          <text x="70" y="94" class="mitem extra">Language Change</text>
+          <text x="70" y="114" class="mitem extra">SCREEN CAPTURE</text>
+          <text x="70" y="134" class="mitem extra">VERSION INFO DISP</text>
+          <text x="70" y="154" class="mitem extra">ERR CODE DISP</text>
         </g>
-        <text x="110" y="236" text-anchor="middle" class="mcap">new 2nd page, new items</text>
+        <text x="135" y="236" text-anchor="middle" class="mcap">new 2nd page, new items</text>
       </g>
     </svg>
     <p style="font-size:12.5px; color:var(--muted); margin: 10px 0 0;">
