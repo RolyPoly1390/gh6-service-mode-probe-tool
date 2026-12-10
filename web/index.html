@@ -78,6 +78,48 @@
 </head>
 <body>
 
+<!--
+  Built-in search presets, as data rather than code. This is the same JSON
+  shape as the external presets.json file this page tries to load at
+  startup (an array of {"group","label","hex"} objects) -- it's embedded
+  here too only so the page still has a working default preset list when
+  opened as a single file with no presets.json next to it. Whichever one
+  loads (external file, if reachable, otherwise this), you can always
+  replace the active list from the Search panel's Import button, or get the
+  current list back out with Export to edit externally and re-import.
+-->
+<script type="application/json" id="presets-data">
+[
+  {"group": "Bitrates", "label": "72M", "hex": "00a24a04"},
+  {"group": "Bitrates", "label": "100M", "hex": "00e1f505"},
+  {"group": "Bitrates", "label": "150M", "hex": "80d1f008"},
+  {"group": "Bitrates", "label": "200M", "hex": "00c2eb0b"},
+  {"group": "Bitrates", "label": "400M", "hex": "0084d717"},
+
+  {"group": "File signatures", "label": "JPEG (JFIF)", "hex": "ffd8ffe0"},
+  {"group": "File signatures", "label": "JPEG (Exif)", "hex": "ffd8ffe1"},
+  {"group": "File signatures", "label": "JPEG (generic)", "hex": "ffd8ffdb"},
+  {"group": "File signatures", "label": "PNG", "hex": "89504e470d0a1a0a"},
+  {"group": "File signatures", "label": "GIF87a", "hex": "474946383761"},
+  {"group": "File signatures", "label": "GIF89a", "hex": "474946383961"},
+  {"group": "File signatures", "label": "ZIP", "hex": "504b0304"},
+  {"group": "File signatures", "label": "BMP", "hex": "424d"},
+  {"group": "File signatures", "label": "TIFF (LE)", "hex": "49492a00"},
+  {"group": "File signatures", "label": "TIFF (BE)", "hex": "4d4d002a"},
+  {"group": "File signatures", "label": "ELF", "hex": "7f454c46"},
+  {"group": "File signatures", "label": "RIFF (WAV/AVI)", "hex": "52494646"},
+  {"group": "File signatures", "label": "GZIP", "hex": "1f8b08"},
+  {"group": "File signatures", "label": "BDF font", "hex": "5354415254464f4e54"},
+
+  {"group": "GH7 \"5.1K\" strings", "label": "\"5.1K\" (ascii)", "hex": "352e314b"},
+  {"group": "GH7 \"5.1K\" strings", "label": "\"5.1K\" (utf16le)", "hex": "35002e0031004b00"},
+  {"group": "GH7 \"5.1K\" strings", "label": "\"5088x3392\" (ascii)", "hex": "353038387833333932"},
+  {"group": "GH7 \"5.1K\" strings", "label": "\"5088x3392\" (utf16le)", "hex": "350030003800380078003300330039003200"},
+  {"group": "GH7 \"5.1K\" strings", "label": "\"5088x3392(3:2)\" (ascii)", "hex": "35303838783333393228333a3229"},
+  {"group": "GH7 \"5.1K\" strings", "label": "GH7 UI bracket string (utf16le)", "hex": "2a2035002e0031004b00280033003a00320029002c20"}
+]
+</script>
+
 <h1>GH6 Explorer <span style="color:var(--muted); font-weight:400;">(WebUSB)</span></h1>
 <div class="sub">
   A browser-based tool for the GH6's hidden service-mode USB interface. Only two confirmed
@@ -339,12 +381,26 @@
       <button id="searchBtn">Search</button>
     </div>
     <div style="font-size:12.5px; color:var(--muted); margin-bottom:8px;">
-      Presets fill in the pattern field (click one, then set start/length yourself):
+      Presets fill in the pattern field (click one, then set start/length yourself). The built-in
+      list below comes from <code>presets.json</code> next to this page when it can be loaded, or
+      from Import, below &mdash; edit that file in any text editor to add/remove/rename entries,
+      no code changes needed.
     </div>
     <div class="row" id="presetRow" style="margin-bottom:10px;"></div>
     <div class="row" style="align-items:end;">
+      <input type="file" id="presetsFileInput" accept="application/json,.json" style="display:none">
+      <button id="importPresetsBtn" class="secondary">Import presets file&hellip;</button>
+      <button id="exportPresetsBtn" class="secondary">Export presets file</button>
+    </div>
+    <div style="font-size:12.5px; color:var(--muted); margin: 2px 0 10px;">
+      A preset file is a JSON array of <code>{"group", "label", "hex"}</code> objects. Export gives
+      you the full current built-in list as a starting point to edit (add, remove, or rename any
+      entry), then Import it back in. This never makes a network request &mdash; opening the file
+      is entirely local, so it works the same whether this page is hosted or just opened from disk.
+    </div>
+    <div class="row" style="align-items:end;">
       <div class="field">
-        <label>Save current pattern as a custom preset</label>
+        <label>Save current pattern as a custom preset (kept in this browser)</label>
         <input type="text" id="customPresetName" placeholder="Name, e.g. 'clock seconds'">
       </div>
       <button id="savePresetBtn" class="secondary">Save preset</button>
@@ -1101,45 +1157,61 @@ $('diffBBtn').addEventListener('click', () => doDiffCapture('B'));
 // Pattern-only buttons: clicking one replaces just the trailing pattern
 // token in the Search field, leaving any start/end you've already typed
 // alone.
-const FILE_SIGNATURE_PRESETS = [
-  ['JPEG (JFIF)', 'ffd8ffe0'],
-  ['JPEG (Exif)', 'ffd8ffe1'],
-  ['JPEG (generic)', 'ffd8ffdb'],
-  ['PNG', '89504e470d0a1a0a'],
-  ['GIF87a', '474946383761'],
-  ['GIF89a', '474946383961'],
-  ['ZIP', '504b0304'],
-  ['BMP', '424d'],
-  ['TIFF (LE)', '49492a00'],
-  ['TIFF (BE)', '4d4d002a'],
-  ['ELF', '7f454c46'],
-  ['RIFF (WAV/AVI)', '52494646'],
-  ['GZIP', '1f8b08'],
-  ['BDF font', '5354415254464f4e54'],
-];
-const BITRATE_PRESETS = [
-  ['72M', '00a24a04'],
-  ['100M', '00e1f505'],
-  ['150M', '80d1f008'],
-  ['200M', '00c2eb0b'],
-  ['400M', '0084d717'],
-];
-// From the GH7 unlocker project's "5.1K 3:2" video-mode mod: it repurposes an
-// already-present-but-hidden GH7 Rec Quality QID slot and relabels it with
-// these strings. GH6 has a different sensor and firmware layout (GH7's own
-// signature addresses read back unmapped on this GH6 -- see docs/FINDINGS.md),
-// so there's no real reason to expect this literal GH7 resolution/text to
-// exist here too. Included as a cheap, zero-cost check (multi-pattern search
-// costs the same either way) in case any shared asset string happens to
-// match -- not expected to hit, but costs nothing extra to try.
-const GH7_5K1_PRESETS = [
-  ['"5.1K" (ascii)', '352e314b'],
-  ['"5.1K" (utf16le)', '35002e0031004b00'],
-  ['"5088x3392" (ascii)', '353038387833333932'],
-  ['"5088x3392" (utf16le)', '350030003800380078003300330039003200'],
-  ['"5088x3392(3:2)" (ascii)', '35303838783333393228333a3229'],
-  ['GH7 UI bracket string (utf16le)', '2a2035002e0031004b00280033003a00320029002c20'],
-];
+//
+// The built-in preset list is data, not code, and lives in three possible
+// places, tried in this order:
+//   1. presets.json next to this page (fetched once at startup). Works when
+//      the page is actually served from somewhere (http/https); Chrome's
+//      file:// security model normally blocks this when the page was just
+//      opened from local storage, so this silently does nothing there.
+//   2. The embedded <script type="application/json" id="presets-data">
+//      block near the top of this file -- the offline default, so the page
+//      still has a working preset list even as a single opened-from-disk
+//      file with nothing else alongside it.
+//   3. Import presets file, a manual file picker (works everywhere,
+//      including file://, since it's a user-initiated local file read, not
+//      a fetch) that replaces the active list with whatever JSON array you
+//      hand it.
+// All three use the same shape: an array of {"group", "label", "hex"}
+// objects. Export always writes the array that's currently active, so
+// "export, edit in any text editor, import back in" is a real add/remove
+// workflow that needs no code changes at all.
+function isValidPresetArray(data) {
+  return Array.isArray(data) && data.every(p => p && typeof p.label === 'string' && typeof p.hex === 'string' && typeof p.group === 'string');
+}
+
+function loadEmbeddedPresets() {
+  const el = $('presets-data');
+  if (!el) return [];
+  try {
+    const data = JSON.parse(el.textContent);
+    if (!isValidPresetArray(data)) throw new Error('embedded presets-data block is not an array of {group,label,hex} objects');
+    return data;
+  } catch (e) {
+    showErr(`Couldn't parse the embedded presets data block: ${e.message} -- built-in preset buttons will be unavailable until you Import a presets file, but everything else still works.`);
+    return [];
+  }
+}
+
+let builtinPresets = loadEmbeddedPresets();
+
+// Tried once at startup. Expected to silently fail (and fall back to the
+// embedded defaults above) when this page was opened as a local file rather
+// than served over http/https -- that's normal, not an error worth showing.
+async function tryFetchPresetsFile() {
+  try {
+    const res = await fetch('presets.json', { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (!isValidPresetArray(data)) return;
+    builtinPresets = data;
+    buildPresetButtons();
+    log(`Loaded ${data.length} preset(s) from presets.json.`);
+  } catch (e) {
+    // Normal in the common case (opened as a bare file, or no presets.json
+    // next to it) -- stays on the embedded defaults without complaint.
+  }
+}
 
 function applyPreset(hex) {
   const el = $('searchPattern');
@@ -1178,14 +1250,24 @@ function buildPresetButtons() {
     b.addEventListener('click', () => applyPreset(hex));
     return b;
   };
-  const allHex = [...BITRATE_PRESETS, ...FILE_SIGNATURE_PRESETS, ...GH7_5K1_PRESETS].map(p => p[1]).join('|');
-  row.appendChild(makeBtn('Everything (25)', allHex, 'Checks every built-in bitrate constant, file signature, and GH7 5.1K string in one pass'));
-  row.appendChild(makeBtn('All 5 bitrates', BITRATE_PRESETS.map(p => p[1]).join('|'), 'Checks all 5 common video bitrate constants in one pass'));
-  for (const [label, hex] of BITRATE_PRESETS) row.appendChild(makeBtn(label, hex));
-  row.appendChild(makeBtn('All file signatures', FILE_SIGNATURE_PRESETS.map(p => p[1]).join('|'), 'Checks every known file-magic signature in one pass'));
-  for (const [label, hex] of FILE_SIGNATURE_PRESETS) row.appendChild(makeBtn(label, hex));
-  row.appendChild(makeBtn('All GH7 "5.1K" strings', GH7_5K1_PRESETS.map(p => p[1]).join('|'), 'Checks for the literal GH7 5.1K mod\'s resolution text, in case any shared asset string matches -- unlikely but free to check'));
-  for (const [label, hex] of GH7_5K1_PRESETS) row.appendChild(makeBtn(label, hex));
+  // Group built-in presets by their "group" field and build one "All <group>"
+  // convenience button per group, plus a single "Everything" button spanning
+  // all of them -- purely data-driven, so adding/removing/renaming a group
+  // in presets.json (or an Imported file) needs no changes here.
+  const groups = new Map();
+  for (const p of builtinPresets) {
+    if (!groups.has(p.group)) groups.set(p.group, []);
+    groups.get(p.group).push(p);
+  }
+  if (groups.size > 1) {
+    row.appendChild(makeBtn(`Everything (${builtinPresets.length})`, builtinPresets.map(p => p.hex).join('|'), 'Checks every built-in preset in one pass'));
+  }
+  for (const [groupName, list] of groups) {
+    if (list.length > 1) {
+      row.appendChild(makeBtn(`All ${groupName} (${list.length})`, list.map(p => p.hex).join('|'), `Checks every "${groupName}" preset in one pass`));
+    }
+    for (const p of list) row.appendChild(makeBtn(p.label, p.hex));
+  }
 
   const customPresets = loadCustomPresets();
   for (const { label, hex } of customPresets) {
@@ -1210,6 +1292,47 @@ function buildPresetButtons() {
   }
 }
 buildPresetButtons();
+tryFetchPresetsFile();
+
+function importPresetsFromFile(file) {
+  clearErr();
+  file.text().then(text => {
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch (e) {
+      showErr(`"${file.name}" isn't valid JSON: ${e.message}`);
+      return;
+    }
+    if (!isValidPresetArray(data)) {
+      showErr(`"${file.name}" must be a JSON array of {"group","label","hex"} objects (use Export to see the expected shape).`);
+      return;
+    }
+    builtinPresets = data;
+    buildPresetButtons();
+    log(`Imported ${data.length} preset(s) from "${file.name}".`);
+  }).catch(e => showErr(`couldn't read "${file.name}": ${e.message || e}`));
+}
+$('importPresetsBtn').addEventListener('click', () => $('presetsFileInput').click());
+$('presetsFileInput').addEventListener('change', (ev) => {
+  const file = ev.target.files && ev.target.files[0];
+  ev.target.value = ''; // allow re-importing the same filename later
+  if (file) importPresetsFromFile(file);
+});
+
+function exportPresetsFile() {
+  const blob = new Blob([JSON.stringify(builtinPresets, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'gh6-explorer-presets.json';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  log(`Exported ${builtinPresets.length} preset(s) to gh6-explorer-presets.json.`);
+}
+$('exportPresetsBtn').addEventListener('click', exportPresetsFile);
 
 function saveCurrentAsPreset() {
   clearErr();
