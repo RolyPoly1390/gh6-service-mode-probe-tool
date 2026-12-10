@@ -488,14 +488,16 @@ hold Playback + AF ON while powering back on) was confirmed visually on
 this GH6 by comparing the on-screen Setup ("wrench") menu's last page in
 normal mode vs. after the entry sequence:
 
-- **Normal mode**: a single "Others" page -- Clock Set, Time Zone, System
-  Frequency, Pixel Refresh, Sensor Cleaning, Language, Firmware Version,
-  Regis. at CLUB Panasonic. No second page.
-- **Service mode**: the same page splits into "Others 1" (same items as
-  above) and a new **"Others 2"** page with five additional entries not
-  present in normal mode: Approved Regulations, ROM BACKUP, Language
-  Change, SCREEN CAPTURE, VERSION INFO DISP, ERR CODE DISP (the last
-  three shown as OFF toggles).
+- **Normal mode**: a single "Others" page, ending at Firmware Version --
+  Clock Set, Time Zone, System Frequency, Pixel Refresh, Sensor Cleaning,
+  Language, Firmware Version. No second page, and no "Regis. at CLUB
+  Panasonic" entry.
+- **Service mode**: the first page (now labeled "Others 1") gains one
+  item not present in normal mode -- "Regis. at CLUB Panasonic" -- and a
+  new **"Others 2"** page appears with six further entries not present in
+  normal mode at all: Approved Regulations, ROM BACKUP, Language Change,
+  SCREEN CAPTURE, VERSION INFO DISP, ERR CODE DISP (the last three shown
+  as OFF toggles).
 
 This gives a camera-menu-level confirmation of service mode that's
 independent of the USB protocol work -- useful as a sanity check before
