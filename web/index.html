@@ -183,8 +183,15 @@ const $ = (id) => document.getElementById(id);
 const out = $('out');
 const errBox = $('errBox');
 
+function timestamp() {
+  const d = new Date();
+  const pad = (n, w = 2) => String(n).padStart(w, '0');
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`;
+}
+
 function log(msg) {
-  out.textContent += (out.textContent.endsWith('\n') || out.textContent === '' ? '' : '\n') + msg;
+  const stamped = String(msg).split('\n').map(line => `[${timestamp()}] ${line}`).join('\n');
+  out.textContent += (out.textContent.endsWith('\n') || out.textContent === '' ? '' : '\n') + stamped;
   out.scrollTop = out.scrollHeight;
 }
 function clearLog() { out.textContent = ''; }
