@@ -54,6 +54,19 @@
     padding: 10px 12px; font-size: 13px; margin-bottom: 10px; display: none;
   }
   details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+  .lead { color: var(--muted); margin: 4px 0 14px; font-size: 14px; }
+  .prep-grid { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+  .prep-item {
+    flex: 1; min-width: 150px; background: #0b0e12; border: 1px solid var(--border);
+    border-radius: 8px; padding: 12px;
+  }
+  .prep-num {
+    display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px;
+    border-radius: 50%; background: var(--accent); color: #05101f; font-weight: 700;
+    font-size: 13px; margin-bottom: 8px;
+  }
+  .prep-title { font-weight: 600; margin: 4px 0 2px; font-size: 14px; }
+  .prep-desc { color: var(--muted); font-size: 13px; margin: 0; }
 </style>
 </head>
 <body>
@@ -74,156 +87,173 @@
   that, by design.
 </div>
 
-<div class="panel">
-  <h2>What this is / how to use it</h2>
-  <details open>
-    <summary>Getting the camera into service mode</summary>
-    <div style="margin-top:8px; color:var(--muted);">
-      This page talks to a Panasonic GH6's hidden <i>service-mode</i> USB interface. You need
-      the camera already switched into that mode before connecting here &mdash; this page
-      cannot put it into that mode itself.
-      <ol style="margin: 8px 0 8px 18px; padding: 0;">
-        <li>Power the camera off.</li>
-        <li>Hold <b>Playback</b> + <b>AF ON</b> down while switching it back on, then release.</li>
-        <li>Plug it into USB (or leave it connected), then come back here and hit Connect.</li>
-      </ol>
+<div id="errBox" class="err-box"></div>
+
+<div id="landingView">
+  <div class="panel">
+    <h2>Connect your GH6</h2>
+    <p class="lead">Read and write the camera's live DRAM straight from this page, over WebUSB.</p>
+    <div class="prep-grid">
+      <div class="prep-item">
+        <span class="prep-num">1</span>
+        <p class="prep-title">Power off</p>
+        <p class="prep-desc">Turn the camera off.</p>
+      </div>
+      <div class="prep-item">
+        <span class="prep-num">2</span>
+        <p class="prep-title">Hold Playback + AF&nbsp;ON</p>
+        <p class="prep-desc">Hold both buttons down while turning the camera back on, then release.</p>
+      </div>
+      <div class="prep-item">
+        <span class="prep-num">3</span>
+        <p class="prep-title">Plug in USB</p>
+        <p class="prep-desc">Then click Connect below.</p>
+      </div>
+    </div>
+    <div class="row">
+      <button id="connectBtn">Connect to camera</button>
+    </div>
+    <details>
+      <summary>Requirements</summary>
+      <div style="margin-top:8px; color:var(--muted);">
+        Chrome or Edge, desktop or Android. The camera must already be in service mode and
+        connected over USB &mdash; this page talks to it directly via WebUSB, nothing else to
+        install. The browser will show its own device-picker dialog on Connect; choose the
+        camera there.
+      </div>
+    </details>
+    <p style="font-size:12.5px; color:var(--muted); margin: 10px 0 0;">
       This has been confirmed to work on the GH6. If it doesn't work on your specific
       body/firmware, the entry sequence may differ by model/region, so treat this as a
       starting point rather than a guarantee.
-    </div>
-  </details>
-  <details>
-    <summary>What's confirmed safe, and why</summary>
-    <div style="margin-top:8px; color:var(--muted);">
-      This tool only ever sends two USB vendor commands, both extensively validated against a
-      real GH6: a 16-byte halfword <b>read</b> (opcode <code>0x75</code>) and a 16-byte halfword
-      <b>write</b> to volatile DRAM (opcode <code>0x76</code>). It does not implement any other
-      opcode and never will from this page &mdash; a prior attempt at guessing an unconfirmed
-      "block read" opcode (borrowed from a different Panasonic model's unlock tool) caused a
-      real GH6 to power off mid-command. <b>Do not try to add new opcodes by guessing</b>;
-      anything not already confirmed read-only-safe on this exact model is a real risk to a
-      camera you need to keep using. Writes only ever target volatile DRAM, always require you
-      to state the value currently expected there (aborting if it doesn't match), and are wiped
-      by any power cycle &mdash; there is no way to make a change here survive a restart.
-    </div>
-  </details>
-  <details>
-    <summary>Known-good reference address</summary>
-    <div style="margin-top:8px; color:var(--muted);">
-      <code>0x11d7f0000</code> reads as <code>0x4f4c</code> ("LO" of a "LOAD" firmware-segment
-      header) on every GH6 this has been tested against. The page reads it automatically right
-      after connecting as a quick sanity check &mdash; if yours reads something else, this may
-      be a different firmware version or model than this tool was built against, so proceed
-      more cautiously (stick to reads until you've reconciled why it differs).
-    </div>
-  </details>
-  <details>
-    <summary>Why it stalls, and what the tool does about it</summary>
-    <div style="margin-top:8px; color:var(--muted);">
-      The camera's service-mode USB channel has a real, repeatable ceiling on how many requests
-      it answers before going briefly unresponsive &mdash; this isn't a bug in this page, it was
-      independently characterized and documented in the project's own stress testing. Most
-      stalls clear on their own: the page detects one (a request that doesn't get a reply within
-      a few seconds), silently reopens the same USB device, and resumes automatically with
-      backed-off retries. Occasionally that isn't enough and the channel needs a physical cable
-      replug to clear &mdash; if auto-reconnect gives up repeatedly with zero progress, that's
-      the next thing to try, then hit Connect again.
-    </div>
-  </details>
-</div>
-
-<div class="panel">
-  <h2>Connection</h2>
-  <div class="row">
-    <button id="connectBtn">Connect to camera</button>
-    <button id="disconnectBtn" class="secondary" disabled>Disconnect</button>
-    <span class="status"><span id="statusDot" class="dot"></span><span id="statusText">Not connected</span></span>
+    </p>
   </div>
-  <div id="errBox" class="err-box"></div>
-  <details>
-    <summary>Requirements</summary>
-    <div style="margin-top:8px; color:var(--muted);">
-      Chrome or Edge, desktop or Android. The camera must already be in service mode and
-      connected over USB &mdash; this page talks to it directly via WebUSB, nothing else to
-      install. The browser will show its own device-picker dialog on Connect; choose the
-      camera there.
-    </div>
-  </details>
-</div>
 
-<div class="panel">
-  <h2>Read one value</h2>
-  <div class="row">
-    <div class="field">
-      <label>Address (hex)</label>
-      <input type="text" id="readAddr" placeholder="0x11d7f0000" value="0x11d7f0000">
-    </div>
-    <button id="readBtn" disabled>Read</button>
+  <div class="panel">
+    <h2>Learn more</h2>
+    <details>
+      <summary>What's confirmed safe, and why</summary>
+      <div style="margin-top:8px; color:var(--muted);">
+        This tool only ever sends two USB vendor commands, both extensively validated against a
+        real GH6: a 16-byte halfword <b>read</b> (opcode <code>0x75</code>) and a 16-byte halfword
+        <b>write</b> to volatile DRAM (opcode <code>0x76</code>). It does not implement any other
+        opcode and never will from this page &mdash; a prior attempt at guessing an unconfirmed
+        "block read" opcode (borrowed from a different Panasonic model's unlock tool) caused a
+        real GH6 to power off mid-command. <b>Do not try to add new opcodes by guessing</b>;
+        anything not already confirmed read-only-safe on this exact model is a real risk to a
+        camera you need to keep using. Writes only ever target volatile DRAM, always require you
+        to state the value currently expected there (aborting if it doesn't match), and are wiped
+        by any power cycle &mdash; there is no way to make a change here survive a restart.
+      </div>
+    </details>
+    <details>
+      <summary>Known-good reference address</summary>
+      <div style="margin-top:8px; color:var(--muted);">
+        <code>0x11d7f0000</code> reads as <code>0x4f4c</code> ("LO" of a "LOAD" firmware-segment
+        header) on every GH6 this has been tested against. The page reads it automatically right
+        after connecting as a quick sanity check &mdash; if yours reads something else, this may
+        be a different firmware version or model than this tool was built against, so proceed
+        more cautiously (stick to reads until you've reconciled why it differs).
+      </div>
+    </details>
+    <details>
+      <summary>Why it stalls, and what the tool does about it</summary>
+      <div style="margin-top:8px; color:var(--muted);">
+        The camera's service-mode USB channel has a real, repeatable ceiling on how many requests
+        it answers before going briefly unresponsive &mdash; this isn't a bug in this page, it was
+        independently characterized and documented in the project's own stress testing. Most
+        stalls clear on their own: the page detects one (a request that doesn't get a reply within
+        a few seconds), silently reopens the same USB device, and resumes automatically with
+        backed-off retries. Occasionally that isn't enough and the channel needs a physical cable
+        replug to clear &mdash; if auto-reconnect gives up repeatedly with zero progress, that's
+        the next thing to try, then hit Connect again.
+      </div>
+    </details>
   </div>
 </div>
 
-<div class="panel">
-  <h2>Dump a range</h2>
-  <div class="row">
-    <div class="field">
-      <label>Start address (hex)</label>
-      <input type="text" id="dumpAddr" placeholder="0x11d7f0000">
+<div id="toolView" style="display:none;">
+  <div class="panel">
+    <div class="row" style="justify-content: space-between; align-items: center;">
+      <span class="status"><span id="statusDot" class="dot"></span><span id="statusText">Not connected</span></span>
+      <button id="disconnectBtn" class="secondary">Disconnect</button>
     </div>
-    <div class="field">
-      <label>Length in bytes (hex, max 0x1000 per click)</label>
-      <input type="text" id="dumpLen" placeholder="0x100" value="0x100">
-    </div>
-    <button id="dumpBtn" disabled>Dump</button>
   </div>
-</div>
 
-<div class="panel">
-  <h2>Search a range for a byte pattern</h2>
-  <div class="row">
-    <div class="field" style="flex: 2;">
-      <label>Start, [length,] end, pattern(s) &mdash; hex, space/comma separated; multiple patterns with |</label>
-      <input type="text" id="searchAll" placeholder="0x11da5c000 0x11da5e000 00a24a04|00e1f505|80d1f008|00c2eb0b|0084d717">
+  <div class="panel">
+    <h2>Read one value</h2>
+    <div class="row">
+      <div class="field">
+        <label>Address (hex)</label>
+        <input type="text" id="readAddr" placeholder="0x11d7f0000" value="0x11d7f0000">
+      </div>
+      <button id="readBtn">Read</button>
     </div>
-    <button id="searchBtn" disabled>Search</button>
   </div>
-  <div style="font-size:12.5px; color:var(--muted); margin-bottom:8px;">
-    Presets fill in just the pattern part (click one, then add/edit the start/end address):
-  </div>
-  <div class="row" id="presetRow" style="margin-bottom:10px;"></div>
-  <div style="font-size:12.5px; color:var(--muted);">
-    Runs continuously until the range is covered or the channel errors out &mdash; no replug
-    needed between chunks in a browser session (the page just keeps using the same connected
-    device), though the camera's own per-attach request ceiling (see the About panel above)
-    still applies underneath.
-  </div>
-</div>
 
-<div class="panel">
-  <h2>Write one value <span style="color:var(--warn); font-weight:400; font-size:12px;">(requires expected current value)</span></h2>
-  <div class="row">
-    <div class="field">
-      <label>Address (hex)</label>
-      <input type="text" id="writeAddr" placeholder="0x11fbfbd60">
+  <div class="panel">
+    <h2>Dump a range</h2>
+    <div class="row">
+      <div class="field">
+        <label>Start address (hex)</label>
+        <input type="text" id="dumpAddr" placeholder="0x11d7f0000">
+      </div>
+      <div class="field">
+        <label>Length in bytes (hex, max 0x1000 per click)</label>
+        <input type="text" id="dumpLen" placeholder="0x100" value="0x100">
+      </div>
+      <button id="dumpBtn">Dump</button>
     </div>
-    <div class="field">
-      <label>Expected current value (hex)</label>
-      <input type="text" id="writeExpect" placeholder="0x0000">
-    </div>
-    <div class="field">
-      <label>New value (hex)</label>
-      <input type="text" id="writeNew" placeholder="0xdead">
-    </div>
-    <button id="writeBtn" class="danger" disabled>Write</button>
   </div>
-</div>
 
-<div class="panel">
-  <div class="row" style="justify-content: space-between; align-items: center; margin-bottom: 8px;">
-    <h2 style="margin: 0;">Output</h2>
-    <button id="copyOutBtn" class="secondary">Copy</button>
-    <button id="downloadOutBtn" class="secondary">Download log</button>
+  <div class="panel">
+    <h2>Search a range for a byte pattern</h2>
+    <div class="row">
+      <div class="field" style="flex: 2;">
+        <label>Start, [length,] end, pattern(s) &mdash; hex, space/comma separated; multiple patterns with |</label>
+        <input type="text" id="searchAll" placeholder="0x11da5c000 0x11da5e000 00a24a04|00e1f505|80d1f008|00c2eb0b|0084d717">
+      </div>
+      <button id="searchBtn">Search</button>
+    </div>
+    <div style="font-size:12.5px; color:var(--muted); margin-bottom:8px;">
+      Presets fill in just the pattern part (click one, then add/edit the start/end address):
+    </div>
+    <div class="row" id="presetRow" style="margin-bottom:10px;"></div>
+    <div style="font-size:12.5px; color:var(--muted);">
+      Runs continuously until the range is covered or the channel errors out &mdash; no replug
+      needed between chunks in a browser session (the page just keeps using the same connected
+      device), though the camera's own per-attach request ceiling (see Learn more, above Connect)
+      still applies underneath.
+    </div>
   </div>
-  <pre class="out" id="out">Connect to the camera to get started.</pre>
+
+  <div class="panel">
+    <h2>Write one value <span style="color:var(--warn); font-weight:400; font-size:12px;">(requires expected current value)</span></h2>
+    <div class="row">
+      <div class="field">
+        <label>Address (hex)</label>
+        <input type="text" id="writeAddr" placeholder="0x11fbfbd60">
+      </div>
+      <div class="field">
+        <label>Expected current value (hex)</label>
+        <input type="text" id="writeExpect" placeholder="0x0000">
+      </div>
+      <div class="field">
+        <label>New value (hex)</label>
+        <input type="text" id="writeNew" placeholder="0xdead">
+      </div>
+      <button id="writeBtn" class="danger">Write</button>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="row" style="justify-content: space-between; align-items: center; margin-bottom: 8px;">
+      <h2 style="margin: 0;">Output</h2>
+      <button id="copyOutBtn" class="secondary">Copy</button>
+      <button id="downloadOutBtn" class="secondary">Download log</button>
+    </div>
+    <pre class="out" id="out">Connect to the camera to get started.</pre>
+  </div>
 </div>
 
 <script>
@@ -260,8 +290,8 @@ function setConnected(connected) {
   $('statusDot').classList.toggle('ok', connected);
   $('statusText').textContent = connected ? 'Connected' : 'Not connected';
   $('connectBtn').disabled = connected;
-  $('disconnectBtn').disabled = !connected;
-  for (const id of ['readBtn', 'dumpBtn', 'searchBtn', 'writeBtn']) $(id).disabled = !connected;
+  $('landingView').style.display = connected ? 'none' : '';
+  $('toolView').style.display = connected ? '' : 'none';
 }
 
 function parseHex(s, name) {
