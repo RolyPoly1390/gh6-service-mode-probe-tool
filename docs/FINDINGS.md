@@ -507,3 +507,37 @@ may be worth investigating separately as a menu-driven firmware dump
 path (likely writes to the SD card rather than being interceptable over
 USB), and SCREEN CAPTURE (if togglable) may allow grabbing the on-screen
 display without any USB tooling at all.
+
+## GH7 "5.1K" video-mode mod -- why it doesn't carry over directly
+
+Looked at `gh7-unlocker`'s `video_modes.py` to see whether its "5.1K 3:2"
+/ "5.4K 16:9" mod points to anything reusable on the GH6. It doesn't
+unlock a genuinely new sensor resolution; it **repurposes an
+already-present-but-hidden GH7 MOV Rec Quality QID slot**
+(`0x0138`-`0x013D`) by overwriting a small tuple at a `d01p_va` address
+(bitrate index, codec index, bitrate value, bit-depth flag, and an
+internal "target" mode ID that already exists elsewhere in GH7
+firmware, e.g. retargeting mode `1104` to mode `1271`), then swapping
+the on-screen UTF-16LE label string (e.g. `5952x3968(3:2),29.97p` ->
+`5088x3392(3:2),59.94p`) to match. The `5088x3392` number itself is a
+GH7 sensor crop specific to that chip's readout -- it isn't a value we
+have any reason to expect the GH6 to share, since the GH6 has a
+different sensor, a different compiled firmware image (its GH7
+signature addresses already read back unmapped here -- see "GH7 address
+reuse check" above), and already exposes its own different native crops
+in stock firmware.
+
+What's actually reusable is the **technique**, not the value: GH7's mod
+works because someone found a hidden/unused QID slot and an existing
+internal mode ID to repoint it at. Finding the GH6's own version of
+that (its own MOV Rec-Quality QID/string table, and any slots unused in
+the stock menu) would be a new, GH6-specific structural hunt -- not yet
+attempted, and likely similar in character (slow, blind, replug-heavy)
+to the bitrate/file-signature/shots-counter searches above.
+
+As a near-zero-cost sanity check (multi-pattern search costs nothing
+extra per additional pattern), added the literal GH7 strings
+(`5.1K`, `5088x3392`, `5088x3392(3:2)`, and the bracket-wrapped UI
+variant, in both ASCII and UTF-16LE) as a preset group in
+`web/index.html` -- worth running once during an otherwise-planned
+search pass, but not expected to match given the above.
