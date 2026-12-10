@@ -451,3 +451,32 @@ neighborhood around `0x11da5c000`-`0x11da5df10`). No targeted "video mode
 code" region has been located on the GH6 yet to scan next; the obvious
 next step is a broader scan rather than assuming this neighborhood is the
 right one.
+
+## Revised understanding: the ceiling looks count-based, not time-based
+
+Earlier characterization (see "USB channel reliability" above) described a
+rate/duty-cycle throttle, on the theory that slower pacing survived
+proportionally more requests. Further testing over the WebUSB tool
+complicates that:
+
+- The stall point landed around **~1024 successful halfword requests
+  since connecting** (~2048 bytes) repeatedly, fairly consistently,
+  across runs at both ~20ms and ~100ms inter-request pacing -- i.e.
+  slowing down the pacing did not obviously move the ceiling higher by
+  request count, which argues against a pure duty-cycle/rate explanation
+  and toward a **per-session request-count ceiling** instead (or some
+  mix of both; sample size here is still small).
+- Once hit, waiting longer (tested up to 32s backoff between retries, and
+  up to ~6 retries / over 2 minutes total) did **not** recover it. Only a
+  physical cable replug followed by a fresh connect did.
+- A silent reconnect (reopening the same USB device without a physical
+  replug, which WebUSB allows for a previously-granted device) also did
+  **not** reset whatever is being counted -- consistent with the counter
+  living on the camera side, not in anything host/session-local that a
+  mere USB re-enumeration would clear.
+
+Practical upshot, implemented in `web/index.html`: track a running count
+of successful requests since the last real connect, warn as it
+approaches ~900-1000, and once a stall happens past that point, skip the
+long exponential backoff entirely and tell the user directly to replug
+rather than grinding through retries that the evidence says won't help.
