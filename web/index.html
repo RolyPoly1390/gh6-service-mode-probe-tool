@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GH6 Explorer (WebUSB)</title>
+<style>
+  :root {
+    --bg: #0f1216; --panel: #171b21; --border: #2a303a; --text: #e6e9ef;
+    --muted: #8b95a5; --accent: #4da3ff; --ok: #3ecf6e; --warn: #e2a33d; --err: #e5534b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 16px; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 15px; line-height: 1.5;
+  }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: 13px; margin-bottom: 16px; }
+  .panel {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    padding: 14px; margin-bottom: 14px;
+  }
+  .panel h2 { font-size: 14px; margin: 0 0 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  button {
+    background: var(--accent); color: #05101f; border: none; border-radius: 8px;
+    padding: 10px 14px; font-size: 14px; font-weight: 600; cursor: pointer;
+  }
+  button:disabled { background: #30363f; color: #6b7382; cursor: not-allowed; }
+  button.secondary { background: transparent; border: 1px solid var(--border); color: var(--text); }
+  button.danger { background: var(--err); color: #fff; }
+  input[type=text] {
+    background: #0b0e12; border: 1px solid var(--border); color: var(--text);
+    border-radius: 6px; padding: 8px 10px; font-family: ui-monospace, Menlo, monospace;
+    font-size: 14px; width: 100%;
+  }
+  label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; margin-bottom: 10px; }
+  .field { flex: 1; min-width: 140px; }
+  .status { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--err); }
+  .dot.ok { background: var(--ok); }
+  pre.out {
+    background: #0b0e12; border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px; font-family: ui-monospace, Menlo, monospace; font-size: 12.5px;
+    white-space: pre-wrap; word-break: break-all; max-height: 360px; overflow-y: auto; margin: 0;
+  }
+  .warn-box {
+    border: 1px solid var(--warn); background: rgba(226,163,61,0.08); border-radius: 8px;
+    padding: 10px 12px; font-size: 13px; margin-bottom: 14px;
+  }
+  .err-box {
+    border: 1px solid var(--err); background: rgba(229,83,75,0.1); border-radius: 8px;
+    padding: 10px 12px; font-size: 13px; margin-bottom: 10px; display: none;
+  }
+  details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+
+<h1>GH6 Explorer <span style="color:var(--muted); font-weight:400;">(WebUSB)</span></h1>
+<div class="sub">
+  Browser-based companion to the gh6-explorer Termux toolkit. Same protocol, same two
+  confirmed opcodes, nothing else. Runs offline once loaded &mdash; no server, no network calls.
+</div>
+
+<div class="warn-box">
+  <b>Safety.</b> This only ever uses the two opcodes validated extensively on a real GH6 this
+  session: <code>0x75</code> (read) and <code>0x76</code> (write, volatile DRAM only). It does
+  not implement, and will not add, any other opcode &mdash; a prior attempt at guessing an
+  unconfirmed "block read" opcode caused the camera to power off. Writes always require you to
+  state the value you expect to currently be there; the write aborts if it doesn't match.
+  A power cycle reloads the camera's firmware fresh from flash, so a write here can't survive
+  that, by design.
+</div>
+
+<div class="panel">
+  <h2>Connection</h2>
+  <div class="row">
+    <button id="connectBtn">Connect to camera</button>
+    <button id="disconnectBtn" class="secondary" disabled>Disconnect</button>
+    <span class="status"><span id="statusDot" class="dot"></span><span id="statusText">Not connected</span></span>
+  </div>
+  <div id="errBox" class="err-box"></div>
+  <details>
+    <summary>Requirements</summary>
+    <div style="margin-top:8px; color:var(--muted);">
+      Chrome or Edge, desktop or Android. The camera must be in service mode already (same as
+      for the Termux tools) and connected over USB &mdash; this page talks to it directly via
+      WebUSB, no Termux needed. The browser will show its own device-picker dialog on Connect;
+      choose the camera there.
+    </div>
+  </details>
+</div>
+
+<div class="panel">
+  <h2>Read one value</h2>
+  <div class="row">
+    <div class="field">
+      <label>Address (hex)</label>
+      <input type="text" id="readAddr" placeholder="0x11d7f0000" value="0x11d7f0000">
+    </div>
+    <button id="readBtn" disabled>Read</button>
+  </div>
+</div>
+
+<div class="panel">
+  <h2>Dump a range</h2>
+  <div class="row">
+    <div class="field">
+      <label>Start address (hex)</label>
+      <input type="text" id="dumpAddr" placeholder="0x11d7f0000">
+    </div>
+    <div class="field">
+      <label>Length in bytes (hex, max 0x1000 per click)</label>
+      <input type="text" id="dumpLen" placeholder="0x100" value="0x100">
+    </div>
+    <button id="dumpBtn" disabled>Dump</button>
+  </div>
+</div>
+
+<div class="panel">
+  <h2>Search a range for a byte pattern</h2>
+  <div class="row">
+    <div class="field">
+      <label>Start address (hex)</label>
+      <input type="text" id="searchAddr" placeholder="0x11da5c000">
+    </div>
+    <div class="field">
+      <label>Length in bytes (hex)</label>
+      <input type="text" id="searchLen" placeholder="0x2000" value="0x2000">
+    </div>
+    <div class="field">
+      <label>Pattern (hex bytes, no spaces &mdash; e.g. UTF-16LE "Setup")</label>
+      <input type="text" id="searchPattern" placeholder="530065007400750070">
+    </div>
+    <button id="searchBtn" disabled>Search</button>
+  </div>
+  <div style="font-size:12.5px; color:var(--muted);">
+    Runs continuously until the range is covered or the channel errors out &mdash; no replug
+    needed between chunks in a browser session (the page just keeps using the same connected
+    device), though the same per-attach ceiling we measured over Termux likely still applies
+    underneath.
+  </div>
+</div>
+
+<div class="panel">
+  <h2>Write one value <span style="color:var(--warn); font-weight:400; font-size:12px;">(requires expected current value)</span></h2>
+  <div class="row">
+    <div class="field">
+      <label>Address (hex)</label>
+      <input type="text" id="writeAddr" placeholder="0x11fbfbd60">
+    </div>
+    <div class="field">
+      <label>Expected current value (hex)</label>
+      <input type="text" id="writeExpect" placeholder="0x0000">
+    </div>
+    <div class="field">
+      <label>New value (hex)</label>
+      <input type="text" id="writeNew" placeholder="0xdead">
+    </div>
+    <button id="writeBtn" class="danger" disabled>Write</button>
+  </div>
+</div>
+
+<div class="panel">
+  <h2>Output</h2>
+  <pre class="out" id="out">Connect to the camera to get started.</pre>
+</div>
+
+<script>
+'use strict';
+
+const VID = 0x04DA, PID = 0x2370;
+const DRAM_BASE = 0x400000000n, VA_TO_PA = 0x300000000n;
+const CLASS_LEN = { 0x08: 16 };
+const OP_READ = 0x75, OP_WRITE = 0x76;
+const MAX_HALFWORDS_PER_DUMP_CLICK = 0x800; // 2048 halfwords = 4096 bytes, a UI-level sanity cap
+
+let dev = null, epOut = 1, epIn = 2;
+
+const $ = (id) => document.getElementById(id);
+const out = $('out');
+const errBox = $('errBox');
+
+function log(msg) {
+  out.textContent += (out.textContent.endsWith('\n') || out.textContent === '' ? '' : '\n') + msg;
+  out.scrollTop = out.scrollHeight;
+}
+function clearLog() { out.textContent = ''; }
+function showErr(msg) { errBox.textContent = msg; errBox.style.display = 'block'; }
+function clearErr() { errBox.style.display = 'none'; errBox.textContent = ''; }
+
+function setConnected(connected) {
+  $('statusDot').classList.toggle('ok', connected);
+  $('statusText').textContent = connected ? 'Connected' : 'Not connected';
+  $('connectBtn').disabled = connected;
+  $('disconnectBtn').disabled = !connected;
+  for (const id of ['readBtn', 'dumpBtn', 'searchBtn', 'writeBtn']) $(id).disabled = !connected;
+}
+
+function parseHex(s, name) {
+  s = (s || '').trim();
+  if (!/^0x[0-9a-fA-F]+$/.test(s)) throw new Error(`${name}: expected a hex value like 0x1234, got "${s}"`);
+  return BigInt(s);
+}
+
+function widx(va) {
+  const pa = va + VA_TO_PA;
+  if (pa % 2n !== 0n || pa < DRAM_BASE || pa >= DRAM_BASE + 0x100000000n) {
+    throw new Error(`address ${'0x' + va.toString(16)} is outside the aligned DRAM window`);
+  }
+  return Number((pa - DRAM_BASE) >> 1n);
+}
+
+function frameSum(b, n) {
+  let s = 0;
+  for (let i = 1; i < n - 2; i++) s = (s + b[i]) & 0xFF;
+  return s;
+}
+
+function frameOp75(idx) {
+  const b = new Uint8Array(16);
+  b[0] = 0x08; b[1] = 0x00; b[2] = 0xFF; b[3] = OP_READ;
+  new DataView(b.buffer).setUint32(4, idx >>> 0, true);
+  b[14] = frameSum(b, 16);
+  return b;
+}
+
+function frameOp76(idx, val16) {
+  const b = new Uint8Array(16);
+  b[0] = 0x08; b[1] = 0x00; b[2] = 0xFF; b[3] = OP_WRITE;
+  const dv = new DataView(b.buffer);
+  dv.setUint32(4, idx >>> 0, true);
+  dv.setUint16(8, val16 & 0xFFFF, true);
+  b[15] = frameSum(b, 17); // sum over indices 1..14 inclusive -> loop bound n-2=15, matches our Python frame_op76
+  return b;
+}
+
+function checkFrame(rep, cls, op) {
+  const n = CLASS_LEN[cls];
+  if (!n) throw new Error(`unknown reply class 0x${cls.toString(16)}`);
+  if (rep.length !== n) throw new Error(`short reply: ${rep.length} of ${n} bytes`);
+  if (rep[0] !== cls || rep[3] !== op) {
+    throw new Error(`unexpected reply header ${Array.from(rep.slice(0, 4)).map(x => x.toString(16).padStart(2, '0')).join(' ')}`);
+  }
+  const want = frameSum(rep, n);
+  if (rep[n - 2] !== want) throw new Error(`bad checksum (rx ${rep[n-2].toString(16)}, calc ${want.toString(16)})`);
+  if (rep[n - 1] !== 0) throw new Error(`camera returned status 0x${rep[n-1].toString(16)}`);
+}
+
+async function prepare(index) {
+  const r = await dev.controlTransferOut({ requestType: 'vendor', recipient: 'device', request: 0, value: 0, index });
+  if (r.status !== 'ok') throw new Error('USB control transfer failed (prepare)');
+}
+
+async function xfer(frame, replyLen) {
+  await prepare(0);
+  const wr = await dev.transferOut(epOut, frame);
+  if (wr.status !== 'ok') throw new Error('USB write failed');
+  await new Promise((res) => setTimeout(res, 20));
+  await prepare(1);
+  const t = await dev.transferIn(epIn, 64);
+  if (t.status !== 'ok' || t.data.byteLength !== 1) throw new Error('bad class-marker reply');
+  await prepare(1);
+  const r = await dev.transferIn(epIn, replyLen);
+  if (r.status !== 'ok') throw new Error('bad reply transfer');
+  return new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength);
+}
+
+async function read16(va) {
+  const rep = await xfer(frameOp75(widx(va)), 16);
+  checkFrame(rep, 0x08, 0x36);
+  return rep[4] | (rep[5] << 8);
+}
+
+async function write16(va, val16) {
+  const rep = await xfer(frameOp76(widx(va), val16), 16);
+  checkFrame(rep, 0x08, 0x37);
+}
+
+async function connect() {
+  clearErr();
+  try {
+    if (!navigator.usb) throw new Error('WebUSB is not available in this browser. Use Chrome or Edge.');
+    const device = await navigator.usb.requestDevice({ filters: [{ vendorId: VID, productId: PID }] });
+    await device.open();
+    if (device.configuration === null) await device.selectConfiguration(1);
+    await device.claimInterface(0);
+    epOut = 1; epIn = 2;
+    for (const iface of device.configuration.interfaces) {
+      for (const ep of iface.alternate.endpoints) {
+        if (ep.type === 'bulk' && ep.direction === 'out') epOut = ep.endpointNumber;
+        if (ep.type === 'bulk' && ep.direction === 'in') epIn = ep.endpointNumber;
+      }
+    }
+    dev = device;
+    setConnected(true);
+    clearLog();
+    log(`Connected. Using endpoints out=${epOut} in=${epIn}.`);
+    log('Sanity-checking with a known address (0x11d7f0000, the "LOAD" header)...');
+    try {
+      const v = await read16(0x11d7f0000n);
+      log(`  read 0x11d7f0000 = 0x${v.toString(16).padStart(4, '0')} ${v === 0x4f4c ? '(matches expected 0x4f4c, looks healthy)' : '(different camera/firmware than this was built against -- proceed carefully)'}`);
+    } catch (e) {
+      log(`  sanity read failed: ${e.message} (camera may not be in service mode, or isn't a GH6)`);
+    }
+  } catch (e) {
+    showErr(e.message || String(e));
+    setConnected(false);
+  }
+}
+
+async function disconnect() {
+  try { if (dev) await dev.close(); } catch (e) { /* ignore */ }
+  dev = null;
+  setConnected(false);
+  log('Disconnected.');
+}
+
+async function doRead() {
+  clearErr();
+  try {
+    const va = parseHex($('readAddr').value, 'address');
+    const v = await read16(va);
+    log(`0x${va.toString(16)}: 0x${v.toString(16).padStart(4, '0')}`);
+  } catch (e) { showErr(e.message || String(e)); }
+}
+
+async function doDump() {
+  clearErr();
+  try {
+    const start = parseHex($('dumpAddr').value, 'start address');
+    const lenBytes = Number(parseHex($('dumpLen').value, 'length'));
+    const nHalf = Math.min(Math.ceil(lenBytes / 2), MAX_HALFWORDS_PER_DUMP_CLICK);
+    log(`Dumping ${nHalf * 2} bytes from 0x${start.toString(16)}...`);
+    const bytes = [];
+    let addr = start;
+    for (let i = 0; i < nHalf; i++) {
+      let v;
+      try {
+        v = await read16(addr);
+      } catch (e) {
+        log(`  stopped early at 0x${addr.toString(16)}: ${e.message}`);
+        break;
+      }
+      bytes.push(v & 0xFF, (v >> 8) & 0xFF);
+      addr += 2n;
+    }
+    let text = '';
+    for (let i = 0; i < bytes.length; i += 16) {
+      const chunk = bytes.slice(i, i + 16);
+      const hexPart = chunk.map(b => b.toString(16).padStart(2, '0')).join(' ');
+      const asciiPart = chunk.map(b => (b >= 32 && b < 127) ? String.fromCharCode(b) : '.').join('');
+      text += `0x${(start + BigInt(i)).toString(16)}: ${hexPart.padEnd(47)} ${asciiPart}\n`;
+    }
+    log(text.trimEnd());
+  } catch (e) { showErr(e.message || String(e)); }
+}
+
+async function doSearch() {
+  clearErr();
+  try {
+    const start = parseHex($('searchAddr').value, 'start address');
+    const lenBytes = Number(parseHex($('searchLen').value, 'length'));
+    const patternHex = ($('searchPattern').value || '').trim();
+    if (!/^[0-9a-fA-F]+$/.test(patternHex) || patternHex.length % 2 !== 0) {
+      throw new Error('pattern must be hex bytes, even length, no spaces');
+    }
+    const pattern = [];
+    for (let i = 0; i < patternHex.length; i += 2) pattern.push(parseInt(patternHex.substr(i, 2), 16));
+
+    log(`Searching 0x${lenBytes.toString(16)} bytes from 0x${start.toString(16)} for ${pattern.map(b=>b.toString(16).padStart(2,'0')).join('')}...`);
+    const nHalf = Math.ceil(lenBytes / 2);
+    const buf = [];
+    let addr = start;
+    let stalled = 0;
+    for (let i = 0; i < nHalf; ) {
+      let v;
+      try {
+        v = await read16(addr);
+      } catch (e) {
+        stalled++;
+        if (stalled > 5) { log(`  stopped: repeated failures at 0x${addr.toString(16)}: ${e.message}`); break; }
+        log(`  retry at 0x${addr.toString(16)} (${stalled}/5): ${e.message}`);
+        await new Promise((res) => setTimeout(res, 500));
+        continue;
+      }
+      stalled = 0;
+      buf.push(v & 0xFF, (v >> 8) & 0xFF);
+      addr += 2n;
+      i++;
+      if (i % 512 === 0) log(`  ...${i * 2} / ${lenBytes} bytes (0x${addr.toString(16)})`);
+    }
+    const found = [];
+    outer:
+    for (let i = 0; i + pattern.length <= buf.length; i++) {
+      for (let j = 0; j < pattern.length; j++) if (buf[i + j] !== pattern[j]) continue outer;
+      found.push(start + BigInt(i));
+    }
+    if (found.length) {
+      log(`MATCH at: ${found.map(a => '0x' + a.toString(16)).join(', ')}`);
+    } else {
+      log('No match in the range actually covered.');
+    }
+    log(`Covered through 0x${addr.toString(16)} of the requested 0x${(start + BigInt(lenBytes)).toString(16)}.`);
+  } catch (e) { showErr(e.message || String(e)); }
+}
+
+async function doWrite() {
+  clearErr();
+  try {
+    const va = parseHex($('writeAddr').value, 'address');
+    const expect = Number(parseHex($('writeExpect').value, 'expected value'));
+    const next = Number(parseHex($('writeNew').value, 'new value'));
+    if (!confirm(`Write 0x${next.toString(16)} to 0x${va.toString(16)}?\n\nThis will first verify the current value is 0x${expect.toString(16)} and abort if it isn't.`)) return;
+    const cur = await read16(va);
+    if (cur !== expect) {
+      throw new Error(`current value is 0x${cur.toString(16).padStart(4,'0')}, not the expected 0x${expect.toString(16).padStart(4,'0')} -- aborting, nothing written`);
+    }
+    await write16(va, next);
+    const after = await read16(va);
+    if (after !== next) {
+      throw new Error(`wrote OK but read back 0x${after.toString(16).padStart(4,'0')} instead of 0x${next.toString(16).padStart(4,'0')}`);
+    }
+    log(`0x${va.toString(16)}: 0x${cur.toString(16).padStart(4,'0')} -> 0x${next.toString(16).padStart(4,'0')} (confirmed by read-back)`);
+  } catch (e) { showErr(e.message || String(e)); }
+}
+
+$('connectBtn').addEventListener('click', connect);
+$('disconnectBtn').addEventListener('click', disconnect);
+$('readBtn').addEventListener('click', doRead);
+$('dumpBtn').addEventListener('click', doDump);
+$('searchBtn').addEventListener('click', doSearch);
+$('writeBtn').addEventListener('click', doWrite);
+
+setConnected(false);
+</script>
+</body>
+</html>

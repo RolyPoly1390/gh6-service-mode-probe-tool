@@ -37,6 +37,10 @@ experimentation here reasonable at all.
   - **Desktop Linux/macOS**: opens by VID:PID directly, the normal way.
 - `gh6_explorer/__main__.py` -- a CLI: `probe`, `read`, `dump`, `disasm`
   (needs `pip install capstone`), `write`, `widx`.
+- `web/index.html` -- a self-contained WebUSB alternative to the above, for
+  use straight from a browser (Chrome/Edge, desktop or Android) with no
+  Termux/libusb setup at all. Same two confirmed opcodes only (`0x75`
+  read / `0x76` write); see `web/README.md`.
 - `docs/FINDINGS.md` -- everything discovered on a real GH6 so far: a
   `LOAD`-format firmware segment and its full PLT stub table, a fully
   disassembled Bezier curve-subdivision function (De Casteljau's

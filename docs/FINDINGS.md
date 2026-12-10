@@ -406,3 +406,48 @@ Findings:
   toolkit already uses externally -- a substantially larger undertaking
   than anything completed so far, closer in scope to a full homebrew
   firmware-mod project.
+
+## WebUSB HTML tool (`web/index.html`)
+
+Added a self-contained browser-based alternative to the Termux CLI, at
+`web/index.html`. It is a direct JS port of `gh6_explorer/usb.py`'s frame
+building and checking (`frame_op75`, `frame_op76`, `check_frame`, `widx`,
+`DRAM_BASE`/`VA_TO_PA`) using the WebUSB API, kept byte-for-byte identical
+to the Python implementation on purpose. It implements only `OP 0x75`
+(read) and `OP 0x76` (write, volatile) -- the same two opcodes used
+everywhere else in this project -- and deliberately does **not** implement
+any block-read or other opcode from the S5 Unlocker or elsewhere; see
+"Sibling-tool inspection" above for why guessing opcodes against this
+camera is off the table.
+
+Endpoint discovery and the two-`prepare()`-calls-per-transfer handshake
+(`controlTransferOut` with `request:0` before both the bulk write and
+before each bulk read) mirror the pattern already validated in this
+project's own Python `Link.xfer()`, and separately corroborated by reading
+the S5 Unlocker's own WebUSB code, which uses the identical handshake
+shape against the same VID:PID family -- good independent confirmation
+this is a Panasonic-wide control-transfer convention, not something
+GH6/GH7-specific.
+
+## Bitrate-constant signatures added to `scan_signatures.py`
+
+Added five little-endian 32-bit integer patterns for common video bitrates
+to the signature list used by `scripts/scan_signatures.py` (and therefore
+`scripts/auto_run.py sig`), as a new angle for finding video-mode
+descriptor tables -- inspired by (but not copied from) the S5 Unlocker's
+own descriptor-table architecture (`DS.DESC24_BASE` etc.), which stores
+per-mode parameters as fixed-size struct entries:
+
+| bitrate (bps) | hex           | LE32 bytes   |
+|---------------|---------------|--------------|
+| 72,000,000    | `0x044aa200`  | `00a24a04`   |
+| 100,000,000   | `0x05f5e100`  | `00e1f505`   |
+| 150,000,000   | `0x08f0d180`  | `80d1f008`   |
+| 200,000,000   | `0x0bebc200`  | `00c2eb0b`   |
+| 400,000,000   | `0x17d78400`  | `0084d717`   |
+
+Not yet matched anywhere in the ranges scanned so far (the string-pool
+neighborhood around `0x11da5c000`-`0x11da5df10`). No targeted "video mode
+code" region has been located on the GH6 yet to scan next; the obvious
+next step is a broader scan rather than assuming this neighborhood is the
+right one.

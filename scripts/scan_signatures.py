@@ -42,6 +42,15 @@ SIGNATURES = [
     ("RIFF (WAV/AVI)", b"RIFF"),
     ("GZIP",          bytes.fromhex("1f8b08")),
     ("BDF font",      b"STARTFONT"),
+    # Common video bitrate constants, as little-endian 32-bit integers --
+    # a plausible marker for a video-mode descriptor table (seen in the
+    # S5 Unlocker's own descriptor-table patches, different camera/SoC
+    # but a similar design is plausible on the GH6 too).
+    ("bitrate 72M",   bytes.fromhex("00a24a04")),
+    ("bitrate 100M",  bytes.fromhex("00e1f505")),
+    ("bitrate 150M",  bytes.fromhex("80d1f008")),
+    ("bitrate 200M",  bytes.fromhex("00c2eb0b")),
+    ("bitrate 400M",  bytes.fromhex("0084d717")),
 ]
 
 
