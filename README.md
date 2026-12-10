@@ -59,7 +59,11 @@ replaced/extended via the page's own Import/Export buttons — no code changes n
   reads (~2048 bytes) since the last connect**, regardless of how the
   requests are paced. That points to a per-session request-count ceiling
   rather than a time-based cooldown, so waiting longer after it trips
-  doesn't help — only reconnecting does. The tool tracks this with a live
+  doesn't help — only reconnecting does. Reconnecting means **unplugging
+  the USB cable and plugging it back in** (then Connect in the page again);
+  a camera **power cycle is not needed** and doesn't reset the count on its
+  own — it's the USB connection itself that needs to be dropped and
+  re-established. The tool tracks this with a live
   "Requests: n / ~1024" gauge and warns once you pass 900.
 - **Inter-request pacing:** each read/write is paced ~100ms apart. Stress
   testing showed ~20ms pacing tends to trip the ceiling after only
