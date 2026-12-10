@@ -338,6 +338,50 @@ reasoning in `README.md`'s Safety section):
 - Doubled the per-run read cap from 300 to 600 halfwords (600 ->
   1200 bytes); held up fine in testing.
 
+## Sibling-tool inspection: S5 Unlocker (WebUSB) -- block-read idea, and why we stopped
+
+A public, unrelated tool ("S5 Unlocker" by Riley Deacon, a WebUSB page for
+unlocking features on the original Panasonic Lumix DC-S5 firmware 2.9) was
+inspected read-only in this session (its own JS source, not the camera).
+Findings:
+
+- It talks to the **exact same USB interface** as the GH6/GH7
+  (`VID 0x04DA, PID 0x2370`), with the same overall 16-byte frame shape,
+  checksum formula, and class-length table (`CLASS_LEN`) we've been using
+  all along -- strong confirmation this is a shared service-mode protocol
+  across Panasonic's whole camera line, not something GH7-unlocker
+  invented standalone.
+- Its unlock addresses are in a completely different address space
+  (`0x8xxxxxxx`/`0x08xxxxxx`, 32-bit) than the GH6's `0x11dxxxxxxx` range --
+  consistent with the S5 being an older/different SoC generation. As
+  expected, none of it transfers directly.
+- It implements a **block-read command** (class `0x01`, reads 1024 bytes
+  in one USB round trip, versus the 2 bytes per round trip we get from
+  `0x75`) -- a ~500x reduction in round trips if the GH6 supports an
+  equivalent. This looked like a very promising efficiency win given
+  everything we've learned this session about per-attach budgets and
+  replug friction.
+- **We tried it, and it went badly enough that we won't try this way
+  again.** The S5's opcode for this (`0x5C`) and several plausible
+  neighbors of the GH6's own confirmed opcodes were tried read-only
+  (same frame shape, no write semantics intended) against a known-good
+  address. The very first guess caused the GH6 to **power itself off and
+  drop out of service mode entirely** -- not a clean "invalid command"
+  error like we'd hoped, and a more disruptive failure mode than anything
+  else we'd seen (USB timeouts, stuck channels, etc. all recovered
+  without the camera itself powering down). The camera was unaffected
+  after being turned back on and re-entering service mode (confirmed via
+  a normal `0x75` read), consistent with everything here being
+  volatile-DRAM-only -- but this is a clear signal that **opcodes on this
+  protocol are not safe to probe by guessing**, even when the frame
+  you're sending superficially looks read-only. A wrong guess can
+  apparently map to something that forces a shutdown, and we have no way
+  to know whether a different wrong guess could do something worse.
+  **Do not guess unconfirmed opcodes against the camera again** -- only
+  use opcodes verified either through our own careful testing history
+  (`0x75`/`0x76`) or found in another tool's source *for this exact
+  model*.
+
 ## Open threads / good next leads
 
 - Trace callers of the curve-subdivision function (`0x11d7f91d0`) by some

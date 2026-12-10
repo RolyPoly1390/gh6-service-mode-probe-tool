@@ -35,16 +35,24 @@ package install needed), and convenient for quick one-off runs via
 For everything else (dump, disasm), use the packaged CLI:
 `python3 -m gh6_explorer dump ...` / `python3 -m gh6_explorer disasm ...`.
 
-- `auto_run.py` -- auto-resuming driver for a big `dump` or `search_bytes.py`
-  job. Run this with **plain `python3`, not through `termux-usb`** --
-  unlike every other script here, it doesn't talk to the camera directly;
-  it repeatedly shells out to `gh6-run.sh`/`run.sh` (one `termux-usb`
-  invocation per chunk) and automatically re-runs with the next resume
-  address whenever a chunk stops early, instead of you having to notice
-  and re-type the command yourself. Caps out at 60 iterations as a safety
-  limit, then tells you how to continue manually from there.
+- `scan_signatures.py` -- like `search_bytes.py`, but checks each chunk
+  against a list of common file-format magic byte sequences (JPEG, PNG,
+  GIF, ZIP, BMP, TIFF, ELF, RIFF/WAV/AVI, GZIP, BDF font) instead of one
+  specific pattern -- for spotting an embedded image/archive/resource
+  sitting in DRAM rather than hunting one known string.
+  `./run.sh scan_signatures.py 0x11da5c000 0x4000`.
+- `auto_run.py` -- auto-resuming driver for a big `dump`, `search_bytes.py`,
+  or `scan_signatures.py` job. Run this with **plain `python3`, not
+  through `termux-usb`** -- unlike every other script here, it doesn't
+  talk to the camera directly; it repeatedly shells out to
+  `gh6-run.sh`/`run.sh` (one `termux-usb` invocation per chunk) and
+  automatically re-runs with the next resume address whenever a chunk
+  stops early, instead of you having to notice and re-type the command
+  yourself. Caps out at 60 iterations as a safety limit, then tells you
+  how to continue manually from there.
 
   ```
   python3 auto_run.py dump 0x11d7f0000 0x2000
   python3 auto_run.py search 0x11da5c000 0x8000 530065007400750070
+  python3 auto_run.py sig 0x11da5c000 0x8000
   ```
