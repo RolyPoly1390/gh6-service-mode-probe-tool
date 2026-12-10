@@ -541,3 +541,21 @@ extra per additional pattern), added the literal GH7 strings
 variant, in both ASCII and UTF-16LE) as a preset group in
 `web/index.html` -- worth running once during an otherwise-planned
 search pass, but not expected to match given the above.
+
+Ran it: no match in `0x11da5c000`-`0x11da5cfa6` (~3.3KB covered before
+the channel stalled), as expected.
+
+### Ceiling re-estimate: one run reached ~2004 requests, not ~1024
+
+That same run is also a useful data point against the "~1024-request
+ceiling" estimate above: it reached **2004 successful requests since
+connecting** before stalling, roughly double the earlier estimate from
+a small number of samples. Doesn't overturn the earlier count-vs-time
+conclusion (still recovered only after a real stall + reconnect, not
+by waiting), but does suggest the actual ceiling is noisier/higher
+than one early batch of runs suggested -- treat "~1024" as a rough
+early-warning threshold the tool uses to start flagging risk, not a
+precise number. Left the web tool's `APPROACHING_CEILING_WARNING_AT`/
+`ESTIMATED_CEILING` constants as-is for now (a premature warning is far
+cheaper than an unexplained stall), but this is worth more samples
+before tightening the estimate either way.
