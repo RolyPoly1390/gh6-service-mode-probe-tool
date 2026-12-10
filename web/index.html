@@ -130,6 +130,66 @@
   </div>
 
   <div class="panel">
+    <h2>How to confirm it worked, before plugging in USB</h2>
+    <p class="lead" style="margin-bottom:12px;">
+      Before connecting, check the camera's own Setup (wrench) menu &mdash; its last page looks
+      different in service mode, no USB or computer needed:
+    </p>
+    <svg viewBox="0 0 560 300" width="100%" style="max-width:560px; display:block; margin:0 auto;" role="img" aria-label="Comparison of the camera's Setup menu Others page in normal mode (one page, eight items) versus service mode (split into Others 1 and Others 2, with five extra items: Approved Regulations, ROM BACKUP, Language Change, SCREEN CAPTURE, VERSION INFO DISP, ERR CODE DISP)">
+      <style>
+        .mtitle { font: 700 13px -apple-system, sans-serif; fill: var(--muted); }
+        .mitem { font: 12px -apple-system, sans-serif; fill: var(--text); }
+        .mitem.extra { fill: var(--warn); font-weight: 700; }
+        .mcap { font: 11px -apple-system, sans-serif; fill: var(--muted); }
+      </style>
+      <!-- Normal mode screen -->
+      <g transform="translate(10,10)">
+        <text x="110" y="-2" text-anchor="middle" class="mtitle">NORMAL MODE</text>
+        <rect x="0" y="6" width="220" height="250" rx="8" fill="#0b0e12" stroke="var(--border)"/>
+        <text x="14" y="28" class="mcap" fill="var(--warn)">Others</text>
+        <line x1="14" y1="34" x2="206" y2="34" stroke="var(--warn)" stroke-width="1.5"/>
+        <g font-size="12">
+          <text x="14" y="54" class="mitem">Clock Set</text>
+          <text x="14" y="74" class="mitem">Time Zone</text>
+          <text x="14" y="94" class="mitem">System Frequency</text>
+          <text x="14" y="114" class="mitem">Pixel Refresh</text>
+          <text x="14" y="134" class="mitem">Sensor Cleaning</text>
+          <text x="14" y="154" class="mitem">Language</text>
+          <text x="14" y="174" class="mitem">Firmware Version</text>
+          <text x="14" y="194" class="mitem">Regis. at CLUB Panasonic</text>
+        </g>
+        <text x="110" y="236" text-anchor="middle" class="mcap">one page only</text>
+      </g>
+      <!-- Arrow -->
+      <g transform="translate(240,120)">
+        <text x="40" y="5" text-anchor="middle" class="mcap">power off &rarr;</text>
+        <text x="40" y="20" text-anchor="middle" class="mcap">hold Playback+AF ON</text>
+        <text x="40" y="35" text-anchor="middle" class="mcap">&rarr; power on</text>
+      </g>
+      <!-- Service mode screen -->
+      <g transform="translate(330,10)">
+        <text x="110" y="-2" text-anchor="middle" class="mtitle">SERVICE MODE</text>
+        <rect x="0" y="6" width="220" height="250" rx="8" fill="#0b0e12" stroke="var(--accent)" stroke-width="1.5"/>
+        <text x="14" y="28" class="mcap" fill="var(--warn)">Others 2</text>
+        <line x1="14" y1="34" x2="206" y2="34" stroke="var(--warn)" stroke-width="1.5"/>
+        <g font-size="12">
+          <text x="14" y="54" class="mitem extra">Approved Regulations</text>
+          <text x="14" y="74" class="mitem extra">ROM BACKUP</text>
+          <text x="14" y="94" class="mitem extra">Language Change</text>
+          <text x="14" y="114" class="mitem extra">SCREEN CAPTURE</text>
+          <text x="14" y="134" class="mitem extra">VERSION INFO DISP</text>
+          <text x="14" y="154" class="mitem extra">ERR CODE DISP</text>
+        </g>
+        <text x="110" y="236" text-anchor="middle" class="mcap">new 2nd page, new items</text>
+      </g>
+    </svg>
+    <p style="font-size:12.5px; color:var(--muted); margin: 10px 0 0;">
+      If your "Others" page still looks like the left side after the entry sequence, service mode
+      didn't engage &mdash; try the power-off/hold/power-on steps again before connecting.
+    </p>
+  </div>
+
+  <div class="panel">
     <h2>Learn more</h2>
     <details>
       <summary>What's confirmed safe, and why</summary>
