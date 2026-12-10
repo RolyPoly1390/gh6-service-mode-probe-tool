@@ -78,3 +78,10 @@ See the in-page "Learn more" panel for more detail and the exact numbers.
 This is read-only by default. The two opcodes above are the only ones this page will ever
 send. See the in-page "Learn more" panel for the full safety notes (known-good reference
 address, why a channel sometimes stalls, and so on).
+
+## Credits
+
+This tool builds on protocol research and prior work from:
+
+- [rileydeacon/s5-unlocker](https://github.com/rileydeacon/s5-unlocker.git)
+- [kajeagentspi/gh7-unlocker](https://github.com/kajeagentspi/gh7-unlocker.git)
