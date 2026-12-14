@@ -232,33 +232,6 @@
   }
   .hint-box.visible { display: flex; }
 
-  /* Findings tab */
-  .finding-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px 12px;
-    align-items: center;
-    justify-content: space-between;
-    background: var(--panel-alt);
-    border: 1px solid var(--border-subtle);
-    border-radius: 8px;
-    padding: 9px 11px;
-    margin-bottom: 8px;
-  }
-  .finding-main { flex: 1; min-width: 220px; }
-  .finding-addr {
-    font-family: var(--mono);
-    font-size: 13px;
-    color: var(--accent);
-  }
-  .finding-addr.unmapped { color: var(--err); }
-  .finding-desc { font-size: 12.5px; color: var(--muted); margin: 2px 0 0; }
-  .finding-actions {
-    display: flex;
-    gap: 6px;
-    flex-wrap: wrap;
-  }
-
   /* Custom confirmation dialog (replaces native confirm()) */
   .modal-backdrop {
     position: fixed;
@@ -871,7 +844,6 @@
         <button type="button" class="tab-btn active" data-tab="tab-inspect" role="tab" aria-selected="true">Inspect (Read / Dump)</button>
         <button type="button" class="tab-btn" data-tab="tab-search" role="tab" aria-selected="false">Search &amp; Diff</button>
         <button type="button" class="tab-btn write-tab" data-tab="tab-write" role="tab" aria-selected="false">Write &amp; Patches</button>
-        <button type="button" class="tab-btn" data-tab="tab-findings" role="tab" aria-selected="false">Findings</button>
       </div>
 
       <!-- TAB 1: INSPECT -->
@@ -1061,17 +1033,6 @@
           </div>
           <div class="hint" style="margin: 6px 0;">Saved patch sets (per-browser, local only):</div>
           <div class="row" id="patchSetRow"></div>
-        </div>
-      </div>
-
-      <!-- TAB 4: FINDINGS -->
-      <div id="tab-findings" class="tab-pane">
-        <div class="panel">
-          <h2>Confirmed Landmarks</h2>
-          <p class="hint">
-            Read-only reference of addresses this project has actually confirmed on a real GH6 (see <code>docs/FINDINGS.md</code> in the repo for full writeups). "Send to&hellip;" fills the address into the matching tool and switches tabs &mdash; nothing is read or written until you click Read/Dump/Search/Write yourself.
-          </p>
-          <div id="findingsBox"></div>
         </div>
       </div>
     </div>
@@ -2167,132 +2128,6 @@ function activateTab(target) {
 document.querySelectorAll('.tab-btn').forEach(btn => {
   btn.addEventListener('click', () => activateTab(btn.getAttribute('data-tab')));
 });
-
-// ---- Findings (confirmed landmarks) ----
-// Addresses this project has actually confirmed on a real GH6 -- see
-// docs/FINDINGS.md for the full writeups. Kept as data here (not fetched)
-// so the tab works offline like everything else in this tool. "mapped"
-// entries are DRAM virtual addresses safe to drop into Read/Dump/Search;
-// "unmapped" entries are included for reference only (confirmed to read
-// back as 0xFFFF... on the GH6) so nobody re-wastes a connection on them.
-const FINDINGS = [
-  {
-    label: 'LOAD firmware-segment header',
-    addr: '0x11d7f0000',
-    mapped: true,
-    desc: 'Reads 0x4f4c ("LO") on every tested GH6. Used as the connect-time sanity check.',
-    targets: ['read', 'dump', 'search'],
-  },
-  {
-    label: 'BDF bitmap-font string/constant pool',
-    addr: '0x11da5e000',
-    mapped: true,
-    desc: 'Identified font-loader string pool (BDF keywords, printf formats, Japanese glyph labels). Bounded roughly 0x11da5e000-0x11da60000. Searched for C4K/4096x2160 strings with no match yet through 0x11da5ecd4.',
-    targets: ['dump', 'search'],
-  },
-  {
-    label: 'D03P_BASE (GH7-constant that IS mapped on GH6)',
-    addr: '0x11da00000',
-    mapped: true,
-    desc: 'The one gh7-unlocker constant that reads back as real ARM64 code on this GH6 rather than unmapped -- almost certainly a different function than in the GH7 image, equivalence unconfirmed.',
-    targets: ['read', 'dump', 'search'],
-  },
-  {
-    label: 'Bezier curve-subdivision function',
-    addr: '0x11d7f91d0',
-    mapped: true,
-    desc: "Fully disassembled: De Casteljau's algorithm. No confirmed caller found yet -- could be a lens, IBIS, or tone curve.",
-    targets: ['read', 'dump'],
-  },
-  {
-    label: 'BDF keyword-to-code lookup table',
-    addr: '0x11fb6db38',
-    mapped: true,
-    desc: '18-entry table the font tokenizer binary-searches to resolve BDF keywords to numeric type codes.',
-    targets: ['read', 'dump'],
-  },
-  {
-    label: 'DCW_FDLA table',
-    addr: '0x11f9c0000',
-    mapped: true,
-    desc: 'Page-aligned table with two self-referential pointers. Purpose not fully understood; not a name/symbol table.',
-    targets: ['read', 'dump'],
-  },
-  {
-    label: 'Write-path validation address',
-    addr: '0x11fbfbd60',
-    expect: '0x0000',
-    mapped: true,
-    desc: 'Confirmed all-zero. Used to validate OP 0x76 write + read-back (0xdead round-trip, then restored).',
-    targets: ['read', 'write'],
-  },
-  {
-    label: 'GH7 lens-signature anchor (unmapped on GH6)',
-    addr: '0x11DE142BC',
-    mapped: false,
-    desc: "Reads 0xFFFF...on this GH6. GH7-unlocker's hardcoded addresses are specific to one compiled GH7 image and don't carry over.",
-    targets: ['read'],
-  },
-  {
-    label: "GH7 CAVE_ENTRY (unmapped on GH6)",
-    addr: '0x11DDEE500',
-    mapped: false,
-    desc: 'Also unmapped on the GH6 -- listed so nobody re-checks it expecting a different result.',
-    targets: ['read'],
-  },
-];
-
-function buildFindingsList() {
-  const box = $('findingsBox');
-  if (!box) return;
-  box.innerHTML = '';
-  const fieldByTarget = { read: 'readAddr', dump: 'dumpAddr', search: 'searchAddr', write: 'writeAddr' };
-  const tabByTarget = { read: 'tab-inspect', dump: 'tab-inspect', search: 'tab-search', write: 'tab-write' };
-  const labelByTarget = { read: 'Read', dump: 'Dump', search: 'Search', write: 'Write' };
-  for (const f of FINDINGS) {
-    const row = document.createElement('div');
-    row.className = 'finding-row';
-    const main = document.createElement('div');
-    main.className = 'finding-main';
-    const addrEl = document.createElement('div');
-    addrEl.className = 'finding-addr' + (f.mapped ? '' : ' unmapped');
-    addrEl.textContent = `${f.addr}${f.mapped ? '' : '  (unmapped)'}`;
-    const titleEl = document.createElement('div');
-    titleEl.style.fontWeight = '600';
-    titleEl.style.fontSize = '13px';
-    titleEl.textContent = f.label;
-    const descEl = document.createElement('div');
-    descEl.className = 'finding-desc';
-    descEl.textContent = f.desc;
-    main.appendChild(titleEl);
-    main.appendChild(addrEl);
-    main.appendChild(descEl);
-
-    const actions = document.createElement('div');
-    actions.className = 'finding-actions';
-    for (const target of f.targets) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'secondary xs';
-      btn.textContent = `Send to ${labelByTarget[target]}`;
-      btn.addEventListener('click', () => {
-        const el = $(fieldByTarget[target]);
-        if (el) el.value = f.addr;
-        if (target === 'write' && f.expect) {
-          const expectEl = $('writeExpect');
-          if (expectEl) expectEl.value = f.expect;
-        }
-        activateTab(tabByTarget[target]);
-      });
-      actions.appendChild(btn);
-    }
-
-    row.appendChild(main);
-    row.appendChild(actions);
-    box.appendChild(row);
-  }
-}
-buildFindingsList();
 
 // ---- Console Filter, Copy, Clear & Download ----
 $('logFilterInput').addEventListener('input', renderConsole);
