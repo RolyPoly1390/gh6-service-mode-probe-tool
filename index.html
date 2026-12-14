@@ -2,482 +2,1031 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>GH6 Explorer (WebUSB)</title>
 <style>
   :root {
-    --bg: #0f1216; --panel: #171b21; --border: #2a303a; --text: #e6e9ef;
-    --muted: #8b95a5; --accent: #4da3ff; --ok: #3ecf6e; --warn: #e2a33d; --err: #e5534b;
+    --bg: #0d1117;
+    --panel: #161b22;
+    --panel-alt: #0b0e14;
+    --border: #2a313c;
+    --border-subtle: #21262d;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --accent: #4da3ff;
+    --accent-hover: #6cb4ff;
+    --accent-dim: rgba(77, 163, 255, 0.14);
+    --ok: #3fb950;
+    --ok-dim: rgba(63, 185, 80, 0.14);
+    --warn: #d29922;
+    --warn-dim: rgba(210, 153, 34, 0.12);
+    --err: #f85149;
+    --err-dim: rgba(248, 81, 73, 0.14);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --radius: 10px;
   }
+
   * { box-sizing: border-box; }
+
   body {
-    margin: 0; padding: 16px; background: var(--bg); color: var(--text);
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    font-size: 15px; line-height: 1.5;
+    margin: 0;
+    padding: 14px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 14.5px;
+    line-height: 1.5;
   }
-  h1 { font-size: 18px; margin: 0 0 4px; }
-  .sub { color: var(--muted); font-size: 13px; margin-bottom: 16px; }
-  .panel {
-    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
-    padding: 14px; margin-bottom: 14px;
+
+  .app-shell {
+    max-width: 1440px;
+    margin: 0 auto;
   }
-  .panel h2 { font-size: 14px; margin: 0 0 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-  /* Stays pinned to the top of the viewport while the rest of the page scrolls,
-     so connection state, the request-ceiling gauge, and the latest log line are
-     always visible without scrolling back up to check them. */
+
+  /* Header */
+  .app-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px 16px;
+    margin-bottom: 12px;
+  }
+  .app-header h1 {
+    font-size: 19px;
+    font-weight: 700;
+    margin: 0;
+    letter-spacing: -0.01em;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .badge {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--accent-dim);
+    color: var(--accent);
+    border: 1px solid rgba(77, 163, 255, 0.3);
+  }
+  .badge.safe {
+    background: var(--ok-dim);
+    color: var(--ok);
+    border-color: rgba(63, 185, 80, 0.3);
+  }
+  .sub {
+    color: var(--muted);
+    font-size: 13px;
+    margin: 2px 0 0;
+  }
+
+  /* Sticky Telemetry HUD */
   .hud {
-    position: sticky; top: 8px; z-index: 20;
-    box-shadow: 0 4px 16px rgba(0,0,0,0.45);
+    position: sticky;
+    top: 8px;
+    z-index: 30;
+    background: rgba(22, 27, 34, 0.96);
+    backdrop-filter: blur(8px);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 10px 14px;
+    margin-bottom: 12px;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55);
   }
-  button {
-    background: var(--accent); color: #05101f; border: none; border-radius: 8px;
-    padding: 10px 14px; font-size: 14px; font-weight: 600; cursor: pointer;
+  .hud-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
   }
-  button:disabled { background: #30363f; color: #6b7382; cursor: not-allowed; }
-  button.secondary { background: transparent; border: 1px solid var(--border); color: var(--text); }
-  button.danger { background: var(--err); color: #fff; }
-  input[type=text] {
-    background: #0b0e12; border: 1px solid var(--border); color: var(--text);
-    border-radius: 6px; padding: 8px 10px; font-family: ui-monospace, Menlo, monospace;
-    font-size: 14px; width: 100%;
+  .hud-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
   }
-  label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
-  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; margin-bottom: 10px; }
-  .field { flex: 1; min-width: 140px; }
-  .status { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
-  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--err); }
-  .dot.ok { background: var(--ok); }
-  pre.out {
-    background: #0b0e12; border: 1px solid var(--border); border-radius: 8px;
-    padding: 10px; font-family: ui-monospace, Menlo, monospace; font-size: 12.5px;
-    white-space: pre-wrap; word-break: break-all; max-height: 360px; overflow-y: auto; margin: 0;
+  .hud-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
   }
-  .warn-box {
-    border: 1px solid var(--warn); background: rgba(226,163,61,0.08); border-radius: 8px;
-    padding: 10px 12px; font-size: 13px; margin-bottom: 14px;
+  .status {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13.5px;
+    font-weight: 600;
   }
+  .dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--err);
+    box-shadow: 0 0 0 3px var(--err-dim);
+    transition: background 0.2s, box-shadow 0.2s;
+  }
+  .dot.ok {
+    background: var(--ok);
+    box-shadow: 0 0 0 3px var(--ok-dim);
+  }
+  .dot.busy {
+    background: var(--warn);
+    box-shadow: 0 0 0 3px var(--warn-dim);
+    animation: pulse 1s infinite ease-in-out;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.45; }
+  }
+
+  /* Request ceiling gauge */
+  .gauge-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 210px;
+  }
+  .gauge-label {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .gauge-track {
+    flex: 1;
+    min-width: 90px;
+    max-width: 150px;
+    height: 7px;
+    background: var(--panel-alt);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .gauge-fill {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    border-radius: 999px;
+    transition: width 0.15s ease, background-color 0.2s ease;
+  }
+  .gauge-fill.warn { background: var(--warn); }
+  .gauge-fill.danger { background: var(--err); }
+
+  .hud-last {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--border-subtle);
+    font-family: var(--mono);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .hud-last:empty { display: none; }
+
+  /* Alerts & Modals */
   .err-box {
-    border: 1px solid var(--err); background: rgba(229,83,75,0.1); border-radius: 8px;
-    padding: 10px 12px; font-size: 13px; margin-bottom: 10px; display: none;
+    border: 1px solid var(--err);
+    background: var(--err-dim);
+    color: #ffdcd9;
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 13px;
+    margin-bottom: 12px;
+    display: none;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 10px;
   }
-  details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
-  .lead { color: var(--muted); margin: 4px 0 14px; font-size: 14px; }
-  .prep-grid { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+  .err-box.visible { display: flex; }
+
+  /* Custom confirmation dialog (replaces native confirm()) */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.72);
+    backdrop-filter: blur(3px);
+    z-index: 100;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal-card {
+    background: var(--panel);
+    border: 1px solid var(--warn);
+    border-radius: 12px;
+    max-width: 500px;
+    width: 100%;
+    padding: 18px;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.7);
+  }
+  .modal-title {
+    margin: 0 0 8px;
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--warn);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .modal-body {
+    font-size: 13.5px;
+    color: var(--text);
+    white-space: pre-wrap;
+    font-family: var(--mono);
+    background: var(--panel-alt);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin: 10px 0 14px;
+    max-height: 240px;
+    overflow-y: auto;
+  }
+  .modal-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+  }
+
+  /* Panels & Collapsibles */
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px;
+    margin-bottom: 12px;
+  }
+  .panel.write-zone {
+    border-color: rgba(210, 153, 34, 0.45);
+  }
+  .panel h2 {
+    font-size: 13px;
+    margin: 0 0 10px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  details.card-details {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    margin-bottom: 12px;
+    overflow: hidden;
+  }
+  details.card-details > summary {
+    list-style: none;
+    cursor: pointer;
+    padding: 11px 14px;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    user-select: none;
+    background: rgba(255, 255, 255, 0.015);
+  }
+  details.card-details > summary::-webkit-details-marker { display: none; }
+  details.card-details > summary::after {
+    content: "▾";
+    color: var(--muted);
+    font-size: 14px;
+    transition: transform 0.15s ease;
+  }
+  details.card-details[open] > summary::after {
+    transform: rotate(180deg);
+  }
+  details.card-details > summary:hover {
+    background: rgba(255, 255, 255, 0.03);
+  }
+  .details-body {
+    padding: 12px 14px 14px;
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .nested-details {
+    margin-top: 10px;
+    border: 1px solid var(--border-subtle);
+    border-radius: 8px;
+    background: var(--panel-alt);
+    padding: 8px 12px;
+  }
+  .nested-details summary {
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .nested-details summary:hover { color: var(--text); }
+
+  /* Two-Column Responsive Workspace */
+  .workspace {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 14px;
+    align-items: start;
+  }
+  @media (min-width: 980px) {
+    .workspace {
+      grid-template-columns: minmax(440px, 1.05fr) minmax(420px, 0.95fr);
+    }
+    .console-col {
+      position: sticky;
+      top: 86px;
+    }
+  }
+
+  /* Category Tabs */
+  .tabs {
+    display: flex;
+    gap: 6px;
+    background: var(--panel-alt);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 4px;
+    margin-bottom: 12px;
+    overflow-x: auto;
+  }
+  .tab-btn {
+    flex: 1;
+    background: transparent;
+    color: var(--muted);
+    border: 1px solid transparent;
+    border-radius: 7px;
+    padding: 8px 12px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.15s ease;
+  }
+  .tab-btn:hover:not(:disabled) {
+    color: var(--text);
+    background: rgba(255, 255, 255, 0.04);
+  }
+  .tab-btn.active {
+    background: var(--panel);
+    color: var(--accent);
+    border-color: var(--border);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  }
+  .tab-btn.write-tab.active {
+    color: var(--warn);
+    border-color: rgba(210, 153, 34, 0.45);
+  }
+  .tab-pane { display: none; }
+  .tab-pane.active { display: block; }
+
+  /* Buttons & Form Inputs */
+  button {
+    background: var(--accent);
+    color: #041122;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 8px 13px;
+    font-size: 13.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+    touch-action: manipulation;
+  }
+  button:hover:not(:disabled) { background: var(--accent-hover); }
+  button:disabled {
+    background: #21262d;
+    border-color: var(--border-subtle);
+    color: #57606a;
+    cursor: not-allowed;
+  }
+  button.secondary {
+    background: var(--panel-alt);
+    border: 1px solid var(--border);
+    color: var(--text);
+  }
+  button.secondary:hover:not(:disabled) {
+    background: #1c222b;
+    border-color: #3d4654;
+  }
+  button.danger {
+    background: var(--err);
+    color: #fff;
+  }
+  button.danger:hover:not(:disabled) {
+    background: #ff6961;
+  }
+  button.abort-btn {
+    background: var(--err);
+    color: #fff;
+    border: 1px solid #ff8b85;
+    animation: pulse 1.2s infinite ease-in-out;
+  }
+  button.xs {
+    padding: 4px 8px;
+    font-size: 12px;
+    border-radius: 6px;
+  }
+  button.step-btn {
+    padding: 4px 7px;
+    font-size: 11.5px;
+    font-family: var(--mono);
+    background: var(--panel-alt);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    border-radius: 5px;
+  }
+  button.step-btn:hover:not(:disabled) {
+    color: var(--text);
+    border-color: var(--accent);
+  }
+
+  input[type=text] {
+    background: var(--panel-alt);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 7px;
+    padding: 8px 10px;
+    font-family: var(--mono);
+    font-size: 13.5px;
+    width: 100%;
+    transition: border-color 0.15s;
+  }
+  input[type=text]:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+  input[type=text]:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  label {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12.5px;
+    color: var(--muted);
+    margin-bottom: 4px;
+    gap: 6px;
+  }
+  .step-group {
+    display: inline-flex;
+    gap: 3px;
+  }
+
+  .row {
+    display: flex;
+    gap: 9px;
+    flex-wrap: wrap;
+    align-items: end;
+    margin-bottom: 10px;
+  }
+  .row:last-child { margin-bottom: 0; }
+  .field { flex: 1; min-width: 135px; }
+
+  .warn-box {
+    border: 1px solid rgba(210, 153, 34, 0.45);
+    background: var(--warn-dim);
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 13px;
+    color: #e6d5b8;
+  }
+  code {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    background: rgba(255, 255, 255, 0.06);
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+
+  /* Onboarding steps */
+  .prep-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 10px;
+    margin-bottom: 12px;
+  }
   .prep-item {
-    flex: 1; min-width: 150px; background: #0b0e12; border: 1px solid var(--border);
-    border-radius: 8px; padding: 12px;
+    background: var(--panel-alt);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
   }
   .prep-num {
-    display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px;
-    border-radius: 50%; background: var(--accent); color: #05101f; font-weight: 700;
-    font-size: 13px; margin-bottom: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: #041122;
+    font-weight: 700;
+    font-size: 12px;
+    margin-bottom: 6px;
   }
-  .prep-title { font-weight: 600; margin: 4px 0 2px; font-size: 14px; }
-  .prep-desc { color: var(--muted); font-size: 13px; margin: 0; }
+  .prep-title { font-weight: 600; margin: 2px 0; font-size: 13.5px; }
+  .prep-desc { color: var(--muted); font-size: 12.5px; margin: 0; }
+
+  /* Output Console */
+  .console-panel {
+    display: flex;
+    flex-direction: column;
+    margin-bottom: 0;
+  }
+  .console-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+    margin-bottom: 8px;
+  }
+  .console-filter {
+    flex: 1;
+    min-width: 140px;
+    padding: 5px 9px !important;
+    font-size: 12.5px !important;
+  }
+  .autoscroll-lbl {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    color: var(--muted);
+    cursor: pointer;
+    margin: 0;
+    user-select: none;
+  }
+  pre.out {
+    background: var(--panel-alt);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    word-break: break-all;
+    min-height: 300px;
+    max-height: calc(100vh - 230px);
+    overflow-y: auto;
+    margin: 0;
+    color: #d2dae4;
+  }
+  @media (max-width: 979px) {
+    pre.out { max-height: 380px; }
+  }
+
+  .chip-group {
+    display: inline-flex;
+    align-items: stretch;
+  }
+  .chip-group button:first-child {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+  .chip-group button:last-child {
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+    margin-left: -1px;
+  }
+  .hint {
+    font-size: 12.5px;
+    color: var(--muted);
+    margin: 0 0 10px;
+  }
 </style>
 </head>
 <body>
 
-<!--
-  Built-in search presets, as data rather than code. This is the same JSON
-  shape as the external presets.json file this page tries to load at
-  startup (an array of {"group","label","hex"} objects) -- it's embedded
-  here too only so the page still has a working default preset list when
-  opened as a single file with no presets.json next to it. Whichever one
-  loads (external file, if reachable, otherwise this), you can always
-  replace the active list from the Search panel's Import button, or get the
-  current list back out with Export to edit externally and re-import.
--->
 <script type="application/json" id="presets-data">
 []
 </script>
 
-<h1>GH6 Explorer <span style="color:var(--muted); font-weight:400;">(WebUSB)</span></h1>
-<div class="sub">
-  A browser-based tool for the GH6's hidden service-mode USB interface. Only two confirmed
-  opcodes, nothing else. Runs offline once loaded &mdash; no server, no network calls.
+<!-- Custom non-blocking confirmation modal for DRAM writes -->
+<div id="confirmModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+  <div class="modal-card">
+    <h3 id="confirmTitle" class="modal-title">&#9888; Confirm Volatile DRAM Write</h3>
+    <div id="confirmBody" class="modal-body"></div>
+    <div class="modal-footer">
+      <button id="confirmCancelBtn" type="button" class="secondary">Cancel</button>
+      <button id="confirmOkBtn" type="button" class="danger">Verify &amp; Write</button>
+    </div>
+  </div>
 </div>
 
-<div class="warn-box">
-  <b>Safety.</b> This only ever uses the two opcodes validated extensively on a real GH6 this
-  session: <code>0x75</code> (read) and <code>0x76</code> (write, volatile DRAM only). It does
-  not implement, and will not add, any other opcode &mdash; a prior attempt at guessing an
-  unconfirmed "block read" opcode caused the camera to power off. Writes always require you to
-  state the value you expect to currently be there; the write aborts if it doesn't match.
-  A power cycle reloads the camera's firmware fresh from flash, so a write here can't survive
-  that, by design.
+<div class="app-shell">
+  <header class="app-header">
+    <div>
+      <h1>
+        GH6 Explorer <span style="color:var(--muted); font-weight:400;">(WebUSB)</span>
+        <span class="badge">0x75 READ</span>
+        <span class="badge safe">0x76 DRAM WRITE</span>
+      </h1>
+      <p class="sub">
+        Browser-based tool for the GH6's hidden service-mode USB interface. Runs 100% offline &mdash; zero network calls.
+      </p>
+    </div>
+  </header>
+
+  <div id="errBox" class="err-box" role="alert">
+    <span id="errText"></span>
+    <button id="errDismissBtn" type="button" class="secondary xs" style="flex-shrink:0;">Dismiss</button>
+  </div>
+
+  <!-- Sticky Telemetry & Concurrency HUD -->
+  <div class="hud">
+    <div class="hud-top">
+      <div class="hud-left">
+        <span class="status">
+          <span id="statusDot" class="dot"></span>
+          <span id="statusText">Not connected</span>
+        </span>
+        <div class="gauge-wrap" title="The GH6 service-mode USB channel reliably stalls around ~1024 requests per session.">
+          <span id="reqGauge" class="gauge-label">Requests: 0 / ~1024</span>
+          <div class="gauge-track">
+            <div id="reqGaugeFill" class="gauge-fill"></div>
+          </div>
+        </div>
+      </div>
+      <div class="hud-actions">
+        <button id="abortBtn" type="button" class="abort-btn" style="display:none;">&#9632; Stop / Abort</button>
+        <button id="hudConnectBtn" type="button">Connect</button>
+        <button id="disconnectBtn" type="button" class="secondary" disabled>Disconnect</button>
+      </div>
+    </div>
+    <div id="hudLast" class="hud-last"></div>
+  </div>
+
+  <!-- Collapsible Onboarding, Visual Guide & Safety Reference -->
+  <details id="guideDetails" class="card-details" open>
+    <summary>Setup, Service Mode Menu Guide &amp; Safety Notes</summary>
+    <div class="details-body">
+      <div class="warn-box" style="margin-bottom: 12px;">
+        <b>Safety.</b> Only uses two confirmed opcodes validated on a real GH6: <code>0x75</code> (read) and <code>0x76</code> (write, volatile DRAM only). No unconfirmed opcodes are implemented. Writes always verify the expected current halfword first and abort on mismatch. A power cycle reloads firmware fresh from flash.
+      </div>
+
+      <div class="prep-grid">
+        <div class="prep-item">
+          <span class="prep-num">1</span>
+          <div class="prep-title">Power off</div>
+          <p class="prep-desc">Turn the camera off completely.</p>
+        </div>
+        <div class="prep-item">
+          <span class="prep-num">2</span>
+          <div class="prep-title">Hold Playback + AF&nbsp;ON</div>
+          <p class="prep-desc">Hold both buttons down while turning the camera back on, then release.</p>
+        </div>
+        <div class="prep-item">
+          <span class="prep-num">3</span>
+          <div class="prep-title">Plug in USB &amp; Connect</div>
+          <p class="prep-desc">Connect USB-C to Chrome/Edge (desktop or Android) and click Connect.</p>
+        </div>
+      </div>
+
+      <details class="nested-details">
+        <summary>How to confirm service mode on the camera screen before plugging in USB</summary>
+        <div style="margin-top:10px;">
+          <p class="hint">
+            Check the camera's Setup (wrench) menu &mdash; its last page ("Others") splits into "Others 1" and "Others 2" when service mode is active:
+          </p>
+          <svg viewBox="0 0 600 308" width="100%" style="max-width:600px; display:block; margin:0 auto;" role="img" aria-label="Comparison of the camera's Setup menu Others page in normal mode versus service mode.">
+            <defs>
+              <symbol id="ic-camera" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><rect x="8" y="4" width="8" height="4" rx="1" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="13.5" r="3.6" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+              <symbol id="ic-video" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 10l5-3v10l-5-3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+              <symbol id="ic-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-dasharray="2.1 2.5"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+              <symbol id="ic-wrench" viewBox="0 0 24 24"><path d="M15 4a4 4 0 00-5.3 4.7L4 14.4V19h4.6l5.7-5.7A4 4 0 0019 9l-3 3-2-2 3-3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+              <symbol id="ic-wrenchdots" viewBox="0 0 24 24"><path d="M14 3a4 4 0 00-5 4.6L4 12.3v3.3h3.3l4.7-4.7A4 4 0 0017 7l-2.6 2.6-1.7-1.7L15 5.3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="6" cy="20.3" r="1.1" fill="currentColor"/><circle cx="11" cy="20.3" r="1.1" fill="currentColor"/><circle cx="16" cy="20.3" r="1.1" fill="currentColor"/></symbol>
+              <symbol id="ic-person" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 20c0-4.4 3.6-7 8-7s8 2.6 8 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+              <symbol id="ic-play" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 8l6 4-6 4z" fill="currentColor"/></symbol>
+              <symbol id="ic-export" viewBox="0 0 24 24"><path d="M12 3v10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7 8l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><rect x="4" y="15" width="16" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+              <symbol id="ic-box" viewBox="0 0 24 24"><path d="M4 8l8-4 8 4-8 4-8-4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M4 8v8l8 4 8-4V8" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 12v8" stroke="currentColor" stroke-width="2"/></symbol>
+              <symbol id="ic-wifi" viewBox="0 0 24 24"><path d="M4 10a12 12 0 0116 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7 13.5a7.5 7.5 0 0110 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="18" r="1.4" fill="currentColor"/></symbol>
+              <g id="maintabs">
+                <use href="#ic-camera" x="8" y="26" width="16" height="16" style="color:var(--muted)"/>
+                <use href="#ic-video" x="8" y="50" width="16" height="16" style="color:var(--muted)"/>
+                <use href="#ic-gear" x="8" y="74" width="16" height="16" style="color:var(--muted)"/>
+                <rect x="6" y="96" width="20" height="20" rx="4" fill="none" stroke="var(--accent)" stroke-width="1.5"/>
+                <use href="#ic-wrench" x="8" y="98" width="16" height="16" style="color:var(--accent)"/>
+                <use href="#ic-person" x="8" y="122" width="16" height="16" style="color:var(--muted)"/>
+                <use href="#ic-play" x="8" y="146" width="16" height="16" style="color:var(--muted)"/>
+              </g>
+              <g id="tabrail-normal">
+                <use href="#maintabs"/>
+                <use href="#ic-export" x="36" y="26" width="16" height="16" style="color:var(--muted)"/>
+                <use href="#ic-box" x="36" y="50" width="16" height="16" style="color:var(--muted)"/>
+                <use href="#ic-wifi" x="36" y="74" width="16" height="16" style="color:var(--muted)"/>
+                <use href="#ic-gear" x="36" y="98" width="16" height="16" style="color:var(--muted)"/>
+                <rect x="34" y="120" width="20" height="20" rx="4" fill="var(--warn)"/>
+                <use href="#ic-wrenchdots" x="36" y="122" width="16" height="16" style="color:#1a1206"/>
+                <line x1="62" y1="10" x2="62" y2="246" stroke="var(--border)"/>
+              </g>
+              <g id="tabrail-service">
+                <use href="#maintabs"/>
+                <use href="#ic-export" x="36" y="26" width="16" height="16" style="color:var(--muted)"/>
+                <use href="#ic-box" x="36" y="50" width="16" height="16" style="color:var(--muted)"/>
+                <use href="#ic-wifi" x="36" y="74" width="16" height="16" style="color:var(--muted)"/>
+                <use href="#ic-gear" x="36" y="98" width="16" height="16" style="color:var(--muted)"/>
+                <use href="#ic-wrench" x="36" y="122" width="16" height="16" style="color:var(--muted)"/>
+                <rect x="34" y="144" width="20" height="20" rx="4" fill="var(--warn)"/>
+                <use href="#ic-wrenchdots" x="36" y="146" width="16" height="16" style="color:#1a1206"/>
+                <line x1="62" y1="10" x2="62" y2="246" stroke="var(--border)"/>
+              </g>
+            </defs>
+            <style>
+              .mtitle { font: 700 13px -apple-system, sans-serif; fill: var(--muted); }
+              .mitem { font: 12px -apple-system, sans-serif; fill: var(--text); }
+              .mitem.extra { fill: var(--warn); font-weight: 700; }
+              .mcap { font: 11px -apple-system, sans-serif; fill: var(--muted); }
+            </style>
+            <g transform="translate(10,18)">
+              <text x="135" y="-2" text-anchor="middle" class="mtitle">NORMAL MODE</text>
+              <rect x="0" y="6" width="270" height="250" rx="8" fill="#0b0e12" stroke="var(--border)"/>
+              <use href="#tabrail-normal"/>
+              <text x="70" y="28" class="mcap" fill="var(--warn)">Others</text>
+              <line x1="70" y1="34" x2="256" y2="34" stroke="var(--warn)" stroke-width="1.5"/>
+              <g font-size="12">
+                <text x="70" y="54" class="mitem">Clock Set</text>
+                <text x="70" y="74" class="mitem">Time Zone</text>
+                <text x="70" y="94" class="mitem">System Frequency</text>
+                <text x="70" y="114" class="mitem">Pixel Refresh</text>
+                <text x="70" y="134" class="mitem">Sensor Cleaning</text>
+                <text x="70" y="154" class="mitem">Language</text>
+                <text x="70" y="174" class="mitem">Firmware Version</text>
+              </g>
+              <text x="135" y="236" text-anchor="middle" class="mcap">one page only, ends here</text>
+            </g>
+            <g transform="translate(286,153)">
+              <text x="14" y="5" text-anchor="middle" class="mcap" font-size="18">&rarr;</text>
+            </g>
+            <g transform="translate(320,18)">
+              <text x="135" y="-2" text-anchor="middle" class="mtitle">SERVICE MODE</text>
+              <rect x="0" y="6" width="270" height="250" rx="8" fill="#0b0e12" stroke="var(--accent)" stroke-width="1.5"/>
+              <use href="#tabrail-service"/>
+              <text x="70" y="28" class="mcap" fill="var(--warn)">Others 2</text>
+              <line x1="70" y1="34" x2="256" y2="34" stroke="var(--warn)" stroke-width="1.5"/>
+              <g font-size="12">
+                <text x="70" y="54" class="mitem extra">Approved Regulations</text>
+                <text x="70" y="74" class="mitem extra">ROM BACKUP</text>
+                <text x="70" y="94" class="mitem extra">Language Change</text>
+                <text x="70" y="114" class="mitem extra">SCREEN CAPTURE</text>
+                <text x="70" y="134" class="mitem extra">VERSION INFO DISP</text>
+                <text x="70" y="154" class="mitem extra">ERR CODE DISP</text>
+              </g>
+              <text x="135" y="236" text-anchor="middle" class="mcap">new 2nd page, new items</text>
+            </g>
+          </svg>
+        </div>
+      </details>
+
+      <details class="nested-details">
+        <summary>Protocol notes, reference address (0x11d7f0000) &amp; why the channel stalls</summary>
+        <div style="margin-top:8px; color:var(--muted); font-size:13px;">
+          <p style="margin:0 0 8px;">
+            <b>Known-good reference address:</b> <code>0x11d7f0000</code> reads as <code>0x4f4c</code> ("LO" of a "LOAD" firmware-segment header) on every tested GH6. Read automatically upon connect.
+          </p>
+          <p style="margin:0;">
+            <b>Channel ceiling &amp; stalls:</b> The GH6's service-mode USB channel has a repeatable ceiling (~1024 requests per session) before going unresponsive. Neither waiting nor silently reopening recovers it &mdash; only a fresh Connect (and often a physical cable replug) resets the counter. Use <b>Stop / Abort</b> at any time to halt long dumps or searches cleanly without hitting the ceiling.
+          </p>
+        </div>
+      </details>
+    </div>
+  </details>
+
+  <!-- Main Two-Column Lab Workspace -->
+  <div class="workspace">
+    <!-- Left Column: Interactive Memory Tools -->
+    <div class="tools-col">
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab-btn active" data-tab="tab-inspect" role="tab" aria-selected="true">Inspect (Read / Dump)</button>
+        <button type="button" class="tab-btn" data-tab="tab-search" role="tab" aria-selected="false">Search &amp; Diff</button>
+        <button type="button" class="tab-btn write-tab" data-tab="tab-write" role="tab" aria-selected="false">Write &amp; Patches</button>
+      </div>
+
+      <!-- TAB 1: INSPECT -->
+      <div id="tab-inspect" class="tab-pane active">
+        <div class="panel">
+          <h2>Read one halfword (16-bit)</h2>
+          <div class="row">
+            <div class="field">
+              <label>
+                <span>Address (hex)</span>
+                <span class="step-group">
+                  <button type="button" class="step-btn" data-target="readAddr" data-delta="-2">-2</button>
+                  <button type="button" class="step-btn" data-target="readAddr" data-delta="2">+2</button>
+                  <button type="button" class="step-btn" data-target="readAddr" data-delta="16">+0x10</button>
+                  <button type="button" class="step-btn" data-target="readAddr" data-delta="256">+0x100</button>
+                </span>
+              </label>
+              <input type="text" id="readAddr" placeholder="0x11d7f0000" value="0x11d7f0000">
+            </div>
+            <button id="readBtn" class="hw-action">Read</button>
+          </div>
+          <p class="hint" style="margin:0;">
+            Displays hex, unsigned decimal, and little/big-endian ASCII interpretation in the Output console.
+          </p>
+        </div>
+
+        <div class="panel">
+          <h2>Hex + ASCII Range Dump</h2>
+          <div class="row">
+            <div class="field">
+              <label>
+                <span>Start address (hex)</span>
+                <span class="step-group">
+                  <button type="button" class="step-btn" data-target="dumpAddr" data-delta="-256">-0x100</button>
+                  <button type="button" class="step-btn" data-target="dumpAddr" data-delta="256">+0x100</button>
+                </span>
+              </label>
+              <input type="text" id="dumpAddr" placeholder="0x11d7f0000" value="0x11d7f0000">
+            </div>
+            <div class="field">
+              <label>Length in bytes (hex, max 0x1000)</label>
+              <input type="text" id="dumpLen" placeholder="0x100" value="0x100">
+            </div>
+            <button id="dumpBtn" class="hw-action">Dump</button>
+          </div>
+          <p class="hint" style="margin:0;">
+            If stopped early (via Abort or channel ceiling), Start address auto-updates to the exact resume offset.
+          </p>
+        </div>
+      </div>
+
+      <!-- TAB 2: SEARCH & DIFF -->
+      <div id="tab-search" class="tab-pane">
+        <div class="panel">
+          <h2>Byte Pattern Search</h2>
+          <div class="row">
+            <div class="field">
+              <label>Start address (hex)</label>
+              <input type="text" id="searchAddr" placeholder="0x11da5c000">
+            </div>
+            <div class="field">
+              <label>Length in bytes (hex)</label>
+              <input type="text" id="searchLen" placeholder="0x2000" value="0x2000">
+            </div>
+          </div>
+          <div class="row">
+            <div class="field">
+              <label>Pattern(s) &mdash; hex bytes, no spaces; separate multiple with <code>|</code></label>
+              <input type="text" id="searchPattern" placeholder="00a24a04|00e1f505|80d1f008|00c2eb0b|0084d717">
+            </div>
+            <button id="searchBtn" class="hw-action">Search</button>
+          </div>
+
+          <p class="hint" style="margin-bottom:8px;">
+            Presets fill the pattern field. Manage built-in or custom browser presets below:
+          </p>
+          <div class="row" id="presetRow" style="margin-bottom:10px;"></div>
+          <div class="row">
+            <input type="file" id="presetsFileInput" accept="application/json,.json" style="display:none">
+            <button id="importPresetsBtn" type="button" class="secondary xs">Import presets&hellip;</button>
+            <button id="exportPresetsBtn" type="button" class="secondary xs">Export presets</button>
+          </div>
+          <div class="row" style="margin-top:8px;">
+            <div class="field">
+              <label>Save current pattern as custom preset (localStorage)</label>
+              <input type="text" id="customPresetName" placeholder="Name, e.g. 'clock seconds'">
+            </div>
+            <button id="savePresetBtn" type="button" class="secondary">Save preset</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h2>Snapshot Diff <span style="font-weight:400; font-size:11.5px; text-transform:none;">(find bytes that changed)</span></h2>
+          <p class="hint">
+            Capture snapshot A, trigger a camera action (shutter, menu toggle, recording), then Capture B &amp; diff.
+          </p>
+          <div class="row">
+            <div class="field">
+              <label>Start address (hex)</label>
+              <input type="text" id="diffAddr" placeholder="0x11d7f0000">
+            </div>
+            <div class="field">
+              <label>Length in bytes (hex)</label>
+              <input type="text" id="diffLen" placeholder="0x400" value="0x400">
+            </div>
+          </div>
+          <div class="row">
+            <button id="diffABtn" type="button" class="secondary hw-action">1. Capture A</button>
+            <button id="diffBBtn" type="button" class="hw-action">2. Capture B &amp; diff</button>
+          </div>
+          <div id="diffStatus" class="hint" style="margin:0;">No snapshot A captured yet.</div>
+        </div>
+      </div>
+
+      <!-- TAB 3: WRITE & PATCHES -->
+      <div id="tab-write" class="tab-pane">
+        <div class="panel write-zone">
+          <h2>Write One Halfword <span style="color:var(--warn); font-weight:400; font-size:11.5px; text-transform:none;">(verify-before-write)</span></h2>
+          <div class="row">
+            <div class="field">
+              <label>
+                <span>Address (hex)</span>
+                <span class="step-group">
+                  <button type="button" class="step-btn" data-target="writeAddr" data-delta="-2">-2</button>
+                  <button type="button" class="step-btn" data-target="writeAddr" data-delta="2">+2</button>
+                </span>
+              </label>
+              <input type="text" id="writeAddr" placeholder="0x11fbfbd60">
+            </div>
+            <div class="field">
+              <label>Expected current (hex)</label>
+              <input type="text" id="writeExpect" placeholder="0x0000">
+            </div>
+            <div class="field">
+              <label>New value (hex)</label>
+              <input type="text" id="writeNew" placeholder="0xdead">
+            </div>
+            <button id="writeBtn" type="button" class="danger hw-action">Write</button>
+          </div>
+        </div>
+
+        <div class="panel write-zone">
+          <h2>Batch Patches <span style="font-weight:400; font-size:11.5px; text-transform:none;">(ordered verify &rarr; write &rarr; read-back)</span></h2>
+          <div class="row">
+            <div class="field">
+              <label>Label</label>
+              <input type="text" id="patchLabel" placeholder="e.g. 'branch patch'">
+            </div>
+            <div class="field">
+              <label>Address (hex)</label>
+              <input type="text" id="patchAddr" placeholder="0x11fbfbd60">
+            </div>
+          </div>
+          <div class="row">
+            <div class="field">
+              <label>Expected current (hex)</label>
+              <input type="text" id="patchExpect" placeholder="0x0000">
+            </div>
+            <div class="field">
+              <label>New value (hex)</label>
+              <input type="text" id="patchNew" placeholder="0xdead">
+            </div>
+            <button id="patchAddBtn" type="button" class="secondary">Add to list</button>
+          </div>
+
+          <div id="patchListBox" style="margin: 10px 0;"></div>
+
+          <div class="row">
+            <button id="patchCheckBtn" type="button" class="secondary hw-action">Check current (read-only)</button>
+            <button id="patchApplyBtn" type="button" class="danger hw-action">Apply all</button>
+            <button id="patchClearBtn" type="button" class="secondary">Clear list</button>
+          </div>
+
+          <hr style="border:0; border-top:1px solid var(--border-subtle); margin: 12px 0;">
+
+          <div class="row">
+            <div class="field">
+              <label>Save current patch list as named set</label>
+              <input type="text" id="patchSetName" placeholder="e.g. 'my test patches'">
+            </div>
+            <button id="patchSetSaveBtn" type="button" class="secondary">Save set</button>
+          </div>
+          <div class="row">
+            <input type="file" id="patchSetsFileInput" accept="application/json,.json" style="display:none">
+            <button id="importPatchSetsBtn" type="button" class="secondary xs">Import patch sets&hellip;</button>
+            <button id="exportPatchSetsBtn" type="button" class="secondary xs">Export patch sets</button>
+          </div>
+          <div class="hint" style="margin: 6px 0;">Saved patch sets (per-browser, local only):</div>
+          <div class="row" id="patchSetRow"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right Column: Sticky Live Output Console -->
+    <div class="console-col">
+      <div class="panel console-panel">
+        <div class="console-toolbar">
+          <h2 style="margin: 0; margin-right: auto;">Output Console</h2>
+          <label class="autoscroll-lbl">
+            <input type="checkbox" id="autoScrollChk" checked> Auto-scroll
+          </label>
+          <button id="clearOutBtn" type="button" class="secondary xs">Clear</button>
+          <button id="copyOutBtn" type="button" class="secondary xs">Copy</button>
+          <button id="downloadOutBtn" type="button" class="secondary xs">Download</button>
+        </div>
+        <div class="console-toolbar" style="margin-bottom: 8px;">
+          <input type="text" id="logFilterInput" class="console-filter" placeholder="Filter log lines (e.g. MATCH, 0x11d7, FAILED)...">
+          <button id="clearFilterBtn" type="button" class="secondary xs" style="display:none;">Reset</button>
+        </div>
+        <pre class="out" id="out">Connect to the camera to get started.</pre>
+      </div>
+    </div>
+  </div>
 </div>
-
-<div id="errBox" class="err-box"></div>
-
-<div class="panel hud">
-  <div class="row" style="justify-content: space-between; align-items: center; margin-bottom: 0;">
-    <span class="status"><span id="statusDot" class="dot"></span><span id="statusText">Not connected</span></span>
-    <span id="reqGauge" style="color: var(--muted); font-size: 12.5px;"></span>
-    <button id="disconnectBtn" class="secondary" disabled>Disconnect</button>
-  </div>
-  <div id="hudLast" style="font-size:12px; color:var(--muted); margin-top:6px; font-family:ui-monospace,Menlo,monospace; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></div>
-</div>
-
-<div class="panel">
-  <h2>Connect your GH6</h2>
-    <p class="lead">Read and write the camera's live DRAM straight from this page, over WebUSB.</p>
-    <div class="prep-grid">
-      <div class="prep-item">
-        <span class="prep-num">1</span>
-        <p class="prep-title">Power off</p>
-        <p class="prep-desc">Turn the camera off.</p>
-      </div>
-      <div class="prep-item">
-        <span class="prep-num">2</span>
-        <p class="prep-title">Hold Playback + AF&nbsp;ON</p>
-        <p class="prep-desc">Hold both buttons down while turning the camera back on, then release.</p>
-      </div>
-      <div class="prep-item">
-        <span class="prep-num">3</span>
-        <p class="prep-title">Plug in USB</p>
-        <p class="prep-desc">Then click Connect below.</p>
-      </div>
-    </div>
-    <div class="row" style="justify-content: center;">
-      <button id="connectBtn">Connect to camera</button>
-    </div>
-    <details>
-      <summary>Requirements</summary>
-      <div style="margin-top:8px; color:var(--muted);">
-        Chrome or Edge, desktop or Android. The camera must already be in service mode and
-        connected over USB &mdash; this page talks to it directly via WebUSB, nothing else to
-        install. The browser will show its own device-picker dialog on Connect; choose the
-        camera there.
-      </div>
-    </details>
-    <p style="font-size:12.5px; color:var(--muted); margin: 10px 0 0;">
-      This has been confirmed to work on the GH6. If it doesn't work on your specific
-      body/firmware, the entry sequence may differ by model/region, so treat this as a
-      starting point rather than a guarantee.
-    </p>
-  </div>
-
-  <div class="panel">
-    <h2>How to confirm it worked, before plugging in USB</h2>
-    <p class="lead" style="margin-bottom:12px;">
-      Before connecting, check the camera's own Setup (wrench) menu &mdash; its last page looks
-      different in service mode, no USB or computer needed:
-    </p>
-    <svg viewBox="0 0 600 308" width="100%" style="max-width:600px; display:block; margin:0 auto;" role="img" aria-label="Comparison of the camera's Setup menu Others page in normal mode (one page, seven items, ending at Firmware Version) versus service mode (an 'Others 1' page with one extra item plus a new 'Others 2' page with six more: Approved Regulations, ROM BACKUP, Language Change, SCREEN CAPTURE, VERSION INFO DISP, ERR CODE DISP). Both screens show the same left-hand main tab icons -- camera, video, gear, wrench (blue, selected), person, playback. The Setup sub-tab icons differ: normal mode has 5, ending in a single wrench-and-dots 'Others' icon highlighted orange; service mode has 6, with an added plain wrench for the new 'Others 1' page plus the wrench-and-dots icon (highlighted orange here) for 'Others 2'.">
-      <defs>
-        <symbol id="ic-camera" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><rect x="8" y="4" width="8" height="4" rx="1" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="13.5" r="3.6" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
-        <symbol id="ic-video" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 10l5-3v10l-5-3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
-        <symbol id="ic-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-dasharray="2.1 2.5"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
-        <symbol id="ic-wrench" viewBox="0 0 24 24"><path d="M15 4a4 4 0 00-5.3 4.7L4 14.4V19h4.6l5.7-5.7A4 4 0 0019 9l-3 3-2-2 3-3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
-        <symbol id="ic-wrenchdots" viewBox="0 0 24 24"><path d="M14 3a4 4 0 00-5 4.6L4 12.3v3.3h3.3l4.7-4.7A4 4 0 0017 7l-2.6 2.6-1.7-1.7L15 5.3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="6" cy="20.3" r="1.1" fill="currentColor"/><circle cx="11" cy="20.3" r="1.1" fill="currentColor"/><circle cx="16" cy="20.3" r="1.1" fill="currentColor"/></symbol>
-        <symbol id="ic-person" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 20c0-4.4 3.6-7 8-7s8 2.6 8 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
-        <symbol id="ic-play" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 8l6 4-6 4z" fill="currentColor"/></symbol>
-        <symbol id="ic-export" viewBox="0 0 24 24"><path d="M12 3v10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7 8l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><rect x="4" y="15" width="16" height="6" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
-        <symbol id="ic-box" viewBox="0 0 24 24"><path d="M4 8l8-4 8 4-8 4-8-4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M4 8v8l8 4 8-4V8" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 12v8" stroke="currentColor" stroke-width="2"/></symbol>
-        <symbol id="ic-wifi" viewBox="0 0 24 24"><path d="M4 10a12 12 0 0116 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7 13.5a7.5 7.5 0 0110 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="18" r="1.4" fill="currentColor"/></symbol>
-        <!-- Shared main-section tabs (camera/video/gear/wrench/person/play) -- identical -->
-        <!-- in both modes, since both screens are the same Setup location. -->
-        <g id="maintabs">
-          <use href="#ic-camera" x="8" y="26" width="16" height="16" style="color:var(--muted)"/>
-          <use href="#ic-video" x="8" y="50" width="16" height="16" style="color:var(--muted)"/>
-          <use href="#ic-gear" x="8" y="74" width="16" height="16" style="color:var(--muted)"/>
-          <rect x="6" y="96" width="20" height="20" rx="4" fill="none" stroke="var(--accent)" stroke-width="1.5"/>
-          <use href="#ic-wrench" x="8" y="98" width="16" height="16" style="color:var(--accent)"/>
-          <use href="#ic-person" x="8" y="122" width="16" height="16" style="color:var(--muted)"/>
-          <use href="#ic-play" x="8" y="146" width="16" height="16" style="color:var(--muted)"/>
-        </g>
-        <!-- Normal mode: 5 Setup sub-tabs, ending in the single "Others" wrench+dots icon. -->
-        <g id="tabrail-normal">
-          <use href="#maintabs"/>
-          <use href="#ic-export" x="36" y="26" width="16" height="16" style="color:var(--muted)"/>
-          <use href="#ic-box" x="36" y="50" width="16" height="16" style="color:var(--muted)"/>
-          <use href="#ic-wifi" x="36" y="74" width="16" height="16" style="color:var(--muted)"/>
-          <use href="#ic-gear" x="36" y="98" width="16" height="16" style="color:var(--muted)"/>
-          <rect x="34" y="120" width="20" height="20" rx="4" fill="var(--warn)"/>
-          <use href="#ic-wrenchdots" x="36" y="122" width="16" height="16" style="color:#1a1206"/>
-          <line x1="62" y1="10" x2="62" y2="246" stroke="var(--border)"/>
-        </g>
-        <!-- Service mode: a 6th sub-tab appears -- "Others" splits into a plain wrench -->
-        <!-- ("Others 1", not currently open, so unhighlighted) and the wrench+dots icon -->
-        <!-- ("Others 2", open here, so highlighted orange like it is on the camera). -->
-        <g id="tabrail-service">
-          <use href="#maintabs"/>
-          <use href="#ic-export" x="36" y="26" width="16" height="16" style="color:var(--muted)"/>
-          <use href="#ic-box" x="36" y="50" width="16" height="16" style="color:var(--muted)"/>
-          <use href="#ic-wifi" x="36" y="74" width="16" height="16" style="color:var(--muted)"/>
-          <use href="#ic-gear" x="36" y="98" width="16" height="16" style="color:var(--muted)"/>
-          <use href="#ic-wrench" x="36" y="122" width="16" height="16" style="color:var(--muted)"/>
-          <rect x="34" y="144" width="20" height="20" rx="4" fill="var(--warn)"/>
-          <use href="#ic-wrenchdots" x="36" y="146" width="16" height="16" style="color:#1a1206"/>
-          <line x1="62" y1="10" x2="62" y2="246" stroke="var(--border)"/>
-        </g>
-      </defs>
-      <style>
-        .mtitle { font: 700 13px -apple-system, sans-serif; fill: var(--muted); }
-        .mitem { font: 12px -apple-system, sans-serif; fill: var(--text); }
-        .mitem.extra { fill: var(--warn); font-weight: 700; }
-        .mcap { font: 11px -apple-system, sans-serif; fill: var(--muted); }
-      </style>
-      <!-- Normal mode screen -->
-      <g transform="translate(10,18)">
-        <text x="135" y="-2" text-anchor="middle" class="mtitle">NORMAL MODE</text>
-        <rect x="0" y="6" width="270" height="250" rx="8" fill="#0b0e12" stroke="var(--border)"/>
-        <use href="#tabrail-normal"/>
-        <text x="70" y="28" class="mcap" fill="var(--warn)">Others</text>
-        <line x1="70" y1="34" x2="256" y2="34" stroke="var(--warn)" stroke-width="1.5"/>
-        <g font-size="12">
-          <text x="70" y="54" class="mitem">Clock Set</text>
-          <text x="70" y="74" class="mitem">Time Zone</text>
-          <text x="70" y="94" class="mitem">System Frequency</text>
-          <text x="70" y="114" class="mitem">Pixel Refresh</text>
-          <text x="70" y="134" class="mitem">Sensor Cleaning</text>
-          <text x="70" y="154" class="mitem">Language</text>
-          <text x="70" y="174" class="mitem">Firmware Version</text>
-        </g>
-        <text x="135" y="236" text-anchor="middle" class="mcap">one page only, ends here</text>
-      </g>
-      <!-- Arrow -->
-      <g transform="translate(286,153)">
-        <text x="14" y="5" text-anchor="middle" class="mcap" font-size="18">&rarr;</text>
-      </g>
-      <!-- Service mode screen -->
-      <g transform="translate(320,18)">
-        <text x="135" y="-2" text-anchor="middle" class="mtitle">SERVICE MODE</text>
-        <rect x="0" y="6" width="270" height="250" rx="8" fill="#0b0e12" stroke="var(--accent)" stroke-width="1.5"/>
-        <use href="#tabrail-service"/>
-        <text x="70" y="28" class="mcap" fill="var(--warn)">Others 2</text>
-        <line x1="70" y1="34" x2="256" y2="34" stroke="var(--warn)" stroke-width="1.5"/>
-        <g font-size="12">
-          <text x="70" y="54" class="mitem extra">Approved Regulations</text>
-          <text x="70" y="74" class="mitem extra">ROM BACKUP</text>
-          <text x="70" y="94" class="mitem extra">Language Change</text>
-          <text x="70" y="114" class="mitem extra">SCREEN CAPTURE</text>
-          <text x="70" y="134" class="mitem extra">VERSION INFO DISP</text>
-          <text x="70" y="154" class="mitem extra">ERR CODE DISP</text>
-        </g>
-        <text x="135" y="236" text-anchor="middle" class="mcap">new 2nd page, new items</text>
-      </g>
-    </svg>
-    <p style="font-size:12.5px; color:var(--muted); margin: 10px 0 0;">
-      If your "Others" page still looks like the left side after the entry sequence, service mode
-      didn't engage &mdash; try the power-off/hold/power-on steps again before connecting. (In
-      service mode the first page, now "Others 1", also gains one item &mdash; "Regis. at CLUB
-      Panasonic" &mdash; before the new "Others 2" page shown above appears.)
-    </p>
-  </div>
-
-  <div class="panel">
-    <h2>Learn more</h2>
-    <details>
-      <summary>What's confirmed safe, and why</summary>
-      <div style="margin-top:8px; color:var(--muted);">
-        This tool only ever sends two USB vendor commands, both extensively validated against a
-        real GH6: a 16-byte halfword <b>read</b> (opcode <code>0x75</code>) and a 16-byte halfword
-        <b>write</b> to volatile DRAM (opcode <code>0x76</code>). It does not implement any other
-        opcode and never will from this page &mdash; a prior attempt at guessing an unconfirmed
-        "block read" opcode (borrowed from a different Panasonic model's unlock tool) caused a
-        real GH6 to power off mid-command. <b>Do not try to add new opcodes by guessing</b>;
-        anything not already confirmed read-only-safe on this exact model is a real risk to a
-        camera you need to keep using. Writes only ever target volatile DRAM, always require you
-        to state the value currently expected there (aborting if it doesn't match), and are wiped
-        by any power cycle &mdash; there is no way to make a change here survive a restart.
-      </div>
-    </details>
-    <details>
-      <summary>Known-good reference address</summary>
-      <div style="margin-top:8px; color:var(--muted);">
-        <code>0x11d7f0000</code> reads as <code>0x4f4c</code> ("LO" of a "LOAD" firmware-segment
-        header) on every GH6 this has been tested against. The page reads it automatically right
-        after connecting as a quick sanity check &mdash; if yours reads something else, this may
-        be a different firmware version or model than this tool was built against, so proceed
-        more cautiously (stick to reads until you've reconciled why it differs).
-      </div>
-    </details>
-    <details>
-      <summary>Why it stalls, and what the tool does about it</summary>
-      <div style="margin-top:8px; color:var(--muted);">
-        The camera's service-mode USB channel has a real, repeatable ceiling on how many requests
-        it answers before going unresponsive &mdash; this isn't a bug in this page, it was
-        independently characterized and documented in the project's own stress testing. Testing
-        also found that neither waiting nor silently reopening the same USB connection actually
-        recovers it &mdash; only a fresh Connect does, and sometimes that needs a physical cable
-        replug first. So this page doesn't try to auto-recover: a stall just stops cleanly with a
-        clear message and the address it got to, and resuming is always your own next Connect
-        click, not an automatic retry loop running in the background.
-      </div>
-    </details>
-  </div>
-
-  <div class="panel">
-    <h2>Read one value</h2>
-    <div class="row">
-      <div class="field">
-        <label>Address (hex)</label>
-        <input type="text" id="readAddr" placeholder="0x11d7f0000" value="0x11d7f0000">
-      </div>
-      <button id="readBtn">Read</button>
-    </div>
-  </div>
-
-  <div class="panel">
-    <h2>Dump a range</h2>
-    <div class="row">
-      <div class="field">
-        <label>Start address (hex)</label>
-        <input type="text" id="dumpAddr" placeholder="0x11d7f0000">
-      </div>
-      <div class="field">
-        <label>Length in bytes (hex, max 0x1000 per click)</label>
-        <input type="text" id="dumpLen" placeholder="0x100" value="0x100">
-      </div>
-      <button id="dumpBtn">Dump</button>
-    </div>
-  </div>
-
-  <div class="panel">
-    <h2>Search a range for a byte pattern</h2>
-    <div class="row">
-      <div class="field">
-        <label>Start address (hex)</label>
-        <input type="text" id="searchAddr" placeholder="0x11da5c000">
-      </div>
-      <div class="field">
-        <label>Length in bytes (hex)</label>
-        <input type="text" id="searchLen" placeholder="0x2000" value="0x2000">
-      </div>
-      <div class="field" style="flex: 2;">
-        <label>Pattern(s) &mdash; hex bytes, no spaces; separate multiple with |</label>
-        <input type="text" id="searchPattern" placeholder="00a24a04|00e1f505|80d1f008|00c2eb0b|0084d717">
-      </div>
-      <button id="searchBtn">Search</button>
-    </div>
-    <div style="font-size:12.5px; color:var(--muted); margin-bottom:8px;">
-      Presets fill in the pattern field (click one, then set start/length yourself). The built-in
-      list below comes from <code>presets.json</code> next to this page when it can be loaded, or
-      from Import, below &mdash; edit that file in any text editor to add/remove/rename entries,
-      no code changes needed.
-    </div>
-    <div class="row" id="presetRow" style="margin-bottom:10px;"></div>
-    <div class="row" style="align-items:end;">
-      <input type="file" id="presetsFileInput" accept="application/json,.json" style="display:none">
-      <button id="importPresetsBtn" class="secondary">Import presets file&hellip;</button>
-      <button id="exportPresetsBtn" class="secondary">Export presets file</button>
-    </div>
-    <div style="font-size:12.5px; color:var(--muted); margin: 2px 0 10px;">
-      A preset file is a JSON array of <code>{"group", "label", "hex"}</code> objects. Export gives
-      you the full current built-in list as a starting point to edit (add, remove, or rename any
-      entry), then Import it back in. This never makes a network request &mdash; opening the file
-      is entirely local, so it works the same whether this page is hosted or just opened from disk.
-    </div>
-    <div class="row" style="align-items:end;">
-      <div class="field">
-        <label>Save current pattern as a custom preset (kept in this browser)</label>
-        <input type="text" id="customPresetName" placeholder="Name, e.g. 'clock seconds'">
-      </div>
-      <button id="savePresetBtn" class="secondary">Save preset</button>
-    </div>
-    <div style="font-size:12.5px; color:var(--muted);">
-      Runs continuously until the range is covered or the channel errors out &mdash; no replug
-      needed between chunks in a browser session (the page just keeps using the same connected
-      device), though the camera's own per-attach request ceiling (see Learn more, above Connect)
-      still applies underneath.
-    </div>
-  </div>
-
-  <div class="panel">
-    <h2>Compare two reads <span style="color:var(--muted); font-weight:400; font-size:12px;">(find bytes that changed between them)</span></h2>
-    <div style="font-size:12.5px; color:var(--muted); margin-bottom:10px;">
-      Capture snapshot A, then do something on the camera (take a photo, start recording,
-      change a setting), then capture snapshot B &mdash; this reports every byte in the range
-      that differs between the two, without needing to guess how a value is encoded first.
-    </div>
-    <div class="row">
-      <div class="field">
-        <label>Start address (hex)</label>
-        <input type="text" id="diffAddr" placeholder="0x11d7f0000">
-      </div>
-      <div class="field">
-        <label>Length in bytes (hex)</label>
-        <input type="text" id="diffLen" placeholder="0x400" value="0x400">
-      </div>
-      <button id="diffABtn" class="secondary">Capture A</button>
-      <button id="diffBBtn" class="secondary">Capture B &amp; diff</button>
-    </div>
-    <div id="diffStatus" style="font-size:12.5px; color:var(--muted);">No snapshot A yet.</div>
-  </div>
-
-  <div class="panel">
-    <h2>Write one value <span style="color:var(--warn); font-weight:400; font-size:12px;">(requires expected current value)</span></h2>
-    <div class="row">
-      <div class="field">
-        <label>Address (hex)</label>
-        <input type="text" id="writeAddr" placeholder="0x11fbfbd60">
-      </div>
-      <div class="field">
-        <label>Expected current value (hex)</label>
-        <input type="text" id="writeExpect" placeholder="0x0000">
-      </div>
-      <div class="field">
-        <label>New value (hex)</label>
-        <input type="text" id="writeNew" placeholder="0xdead">
-      </div>
-      <button id="writeBtn" class="danger">Write</button>
-    </div>
-  </div>
-
-  <div class="panel">
-    <h2>Patches <span style="color:var(--muted); font-weight:400; font-size:12px;">(save &amp; apply a set of writes together)</span></h2>
-    <p style="font-size:12.5px; color:var(--muted); margin: 0 0 10px;">
-      Build a list of address/expected/new-value entries (same safety rule as a single write: each
-      one verifies the current value before writing, and verifies the write afterward). Save the
-      list locally to reapply later, or load one you saved before &mdash; nothing here is ever
-      written to the camera until you click Apply.
-    </p>
-    <div class="row" style="align-items:end;">
-      <div class="field">
-        <label>Label</label>
-        <input type="text" id="patchLabel" placeholder="e.g. 'branch patch'">
-      </div>
-      <div class="field">
-        <label>Address (hex)</label>
-        <input type="text" id="patchAddr" placeholder="0x11fbfbd60">
-      </div>
-      <div class="field">
-        <label>Expected current value (hex)</label>
-        <input type="text" id="patchExpect" placeholder="0x0000">
-      </div>
-      <div class="field">
-        <label>New value (hex)</label>
-        <input type="text" id="patchNew" placeholder="0xdead">
-      </div>
-      <button id="patchAddBtn" class="secondary">Add to list</button>
-    </div>
-    <div id="patchListBox" style="margin: 8px 0;"></div>
-    <div class="row" style="align-items:end;">
-      <button id="patchCheckBtn" class="secondary">Check current values (read-only)</button>
-      <button id="patchApplyBtn" class="danger">Apply all</button>
-      <button id="patchClearBtn" class="secondary">Clear list</button>
-    </div>
-    <div class="row" style="align-items:end; margin-top:10px;">
-      <div class="field">
-        <label>Save this list as a named patch set</label>
-        <input type="text" id="patchSetName" placeholder="e.g. 'my test patches'">
-      </div>
-      <button id="patchSetSaveBtn" class="secondary">Save set</button>
-    </div>
-    <div style="font-size:12.5px; color:var(--muted); margin-bottom:6px;">Saved patch sets (per-browser, local only):</div>
-    <div class="row" id="patchSetRow"></div>
-  </div>
-
-  <div class="panel">
-    <div class="row" style="justify-content: space-between; align-items: center; margin-bottom: 8px;">
-      <h2 style="margin: 0;">Output</h2>
-      <button id="copyOutBtn" class="secondary">Copy</button>
-      <button id="downloadOutBtn" class="secondary">Download log</button>
-    </div>
-    <pre class="out" id="out">Connect to the camera to get started.</pre>
-  </div>
 
 <script>
 'use strict';
@@ -489,10 +1038,15 @@ const OP_READ = 0x75, OP_WRITE = 0x76;
 const MAX_HALFWORDS_PER_DUMP_CLICK = 0x800; // 2048 halfwords = 4096 bytes, a UI-level sanity cap
 
 let dev = null, epOut = 1, epIn = 2;
+let isBusy = false;
+let currentAbortController = null;
 
 const $ = (id) => document.getElementById(id);
 const out = $('out');
 const errBox = $('errBox');
+
+// Store full unfiltered log lines so live filtering never loses history
+let fullLogLines = ['Connect to the camera to get started.'];
 
 function timestamp() {
   const d = new Date();
@@ -500,17 +1054,27 @@ function timestamp() {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`;
 }
 
+function renderConsole() {
+  const filter = ($('logFilterInput').value || '').trim().toLowerCase();
+  $('clearFilterBtn').style.display = filter ? 'inline-block' : 'none';
+  if (!filter) {
+    out.textContent = fullLogLines.join('\n');
+  } else {
+    const matched = fullLogLines.filter(l => l.toLowerCase().includes(filter));
+    out.textContent = matched.length ? matched.join('\n') : `(No log lines matching "${filter}")`;
+  }
+  if ($('autoScrollChk').checked) {
+    out.scrollTop = out.scrollHeight;
+  }
+}
+
 function log(msg) {
-  const stamped = String(msg).split('\n').map(line => `[${timestamp()}] ${line}`).join('\n');
-  out.textContent += (out.textContent.endsWith('\n') || out.textContent === '' ? '' : '\n') + stamped;
-  out.scrollTop = out.scrollHeight;
+  const stampedLines = String(msg).split('\n').map(line => `[${timestamp()}] ${line}`);
+  fullLogLines.push(...stampedLines);
+  renderConsole();
   updateHudLast(String(msg));
 }
 
-// Shows the most recent log line in the sticky HUD, so it's visible without
-// scrolling down to Output. Takes the LAST non-empty line of a multi-line
-// message (usually the most meaningful one -- e.g. a dump/search's final
-// summary line rather than its first progress line).
 function updateHudLast(msg) {
   const el = $('hudLast');
   if (!el) return;
@@ -518,29 +1082,140 @@ function updateHudLast(msg) {
   const last = lines[lines.length - 1] || '';
   el.textContent = last ? `Last: ${timestamp()} ${last}` : '';
 }
-function clearLog() { out.textContent = ''; const el = $('hudLast'); if (el) el.textContent = ''; }
-function showErr(msg) { errBox.textContent = msg; errBox.style.display = 'block'; }
-function clearErr() { errBox.style.display = 'none'; errBox.textContent = ''; }
 
-function setConnected(connected) {
-  $('statusDot').classList.toggle('ok', connected);
-  $('statusText').textContent = connected ? 'Connected' : 'Not connected';
-  $('connectBtn').disabled = connected;
-  $('disconnectBtn').disabled = !connected;
+function clearLog() {
+  fullLogLines = [];
+  renderConsole();
+  const el = $('hudLast');
+  if (el) el.textContent = '';
 }
 
-// All the read/dump/search/write/patch actions below need a live connection;
-// this is a single page now (no separate landing/tool views to gate access),
-// so each of those actions calls this first instead.
+function showErr(msg) {
+  $('errText').textContent = msg;
+  errBox.classList.add('visible');
+}
+
+function clearErr() {
+  errBox.classList.remove('visible');
+  $('errText').textContent = '';
+}
+
+$('errDismissBtn').addEventListener('click', clearErr);
+
+// Non-blocking custom confirmation modal (replaces native confirm())
+function showConfirmModal(message) {
+  return new Promise((resolve) => {
+    const modal = $('confirmModal');
+    $('confirmBody').textContent = message;
+    modal.classList.add('open');
+
+    const cleanup = (result) => {
+      modal.classList.remove('open');
+      $('confirmOkBtn').removeEventListener('click', onOk);
+      $('confirmCancelBtn').removeEventListener('click', onCancel);
+      modal.removeEventListener('click', onBackdrop);
+      resolve(result);
+    };
+    const onOk = () => cleanup(true);
+    const onCancel = () => cleanup(false);
+    const onBackdrop = (e) => { if (e.target === modal) cleanup(false); };
+
+    $('confirmOkBtn').addEventListener('click', onOk);
+    $('confirmCancelBtn').addEventListener('click', onCancel);
+    modal.addEventListener('click', onBackdrop);
+  });
+}
+
+function syncControlStates() {
+  const connected = Boolean(dev);
+  const dot = $('statusDot');
+  dot.classList.toggle('ok', connected && !isBusy);
+  dot.classList.toggle('busy', connected && isBusy);
+
+  if (!connected) {
+    $('statusText').textContent = 'Not connected';
+  } else if (isBusy) {
+    $('statusText').textContent = 'Busy (USB active)';
+  } else {
+    $('statusText').textContent = 'Connected';
+  }
+
+  $('hudConnectBtn').disabled = connected || isBusy;
+  $('disconnectBtn').disabled = !connected || isBusy;
+  $('abortBtn').style.display = isBusy ? 'inline-block' : 'none';
+
+  document.querySelectorAll('.hw-action').forEach(btn => {
+    btn.disabled = isBusy;
+  });
+}
+
+function setConnected(connected) {
+  syncControlStates();
+  if (connected) {
+    // Auto-collapse onboarding guide once connected to maximize workspace
+    const guide = $('guideDetails');
+    if (guide) guide.open = false;
+  }
+}
+
+// Concurrency wrapper: guarantees only one WebUSB operation runs at a time
+// and exposes an AbortSignal so multi-step loops can halt cleanly mid-flight.
+async function runExclusive(fn) {
+  if (isBusy) {
+    showErr('Another USB operation is already running. Click Stop / Abort or wait for it to finish.');
+    return;
+  }
+  isBusy = true;
+  currentAbortController = new AbortController();
+  syncControlStates();
+  try {
+    return await fn(currentAbortController.signal);
+  } finally {
+    isBusy = false;
+    currentAbortController = null;
+    syncControlStates();
+  }
+}
+
+$('abortBtn').addEventListener('click', () => {
+  if (currentAbortController && !currentAbortController.signal.aborted) {
+    currentAbortController.abort();
+    log('Abort requested by user -- halting after current USB frame...');
+  }
+});
+
 function requireConnected() {
   if (!dev) throw new Error('Not connected -- click Connect above first.');
 }
 
+// Accepts hex with or without 0x prefix, strictly validating hex digits
 function parseHex(s, name) {
-  s = (s || '').trim();
-  if (!/^0x[0-9a-fA-F]+$/.test(s)) throw new Error(`${name}: expected a hex value like 0x1234, got "${s}"`);
-  return BigInt(s);
+  let clean = (s || '').trim();
+  if (/^0x/i.test(clean)) clean = clean.slice(2);
+  if (!/^[0-9a-fA-F]+$/.test(clean)) {
+    throw new Error(`${name}: expected a hex value like 0x1234, got "${s}"`);
+  }
+  return BigInt('0x' + clean);
 }
+
+// Quick address offset helper buttons (-2, +2, +0x10, +0x100)
+document.querySelectorAll('.step-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    clearErr();
+    const targetId = btn.getAttribute('data-target');
+    const delta = BigInt(btn.getAttribute('data-delta'));
+    const input = $(targetId);
+    if (!input) return;
+    try {
+      const cur = parseHex(input.value || '0x11d7f0000', 'address');
+      const next = cur + delta;
+      if (next < 0n) throw new Error('Address cannot be negative');
+      input.value = '0x' + next.toString(16);
+    } catch (e) {
+      showErr(e.message || String(e));
+    }
+  });
+});
 
 function widx(va) {
   const pa = va + VA_TO_PA;
@@ -570,7 +1245,7 @@ function frameOp76(idx, val16) {
   const dv = new DataView(b.buffer);
   dv.setUint32(4, idx >>> 0, true);
   dv.setUint16(8, val16 & 0xFFFF, true);
-  b[15] = frameSum(b, 17); // sum over indices 1..14 inclusive -> loop bound n-2=15, matches our Python frame_op76
+  b[15] = frameSum(b, 17); // sum over indices 1..14 inclusive -> loop bound n-2=15, matches Python frame_op76
   return b;
 }
 
@@ -588,16 +1263,6 @@ function checkFrame(rep, cls, op) {
 
 const TRANSFER_TIMEOUT_MS = 4000;
 
-// WebUSB gives no way to cancel a single in-flight transfer. If the camera
-// never replies, the underlying transferIn()/transferOut() promise just
-// hangs forever -- so we race it against a timeout. If the timeout wins,
-// the device is almost certainly in the same kind of "stuck" state this
-// camera's USB channel is known to hit (no reply on the bulk endpoint at
-// all), and the only way out
-// is a clean reconnect: calling device.close() forces any pending transfer
-// on it to reject, so we do that, drop our reference to it, and surface a
-// clear error telling the caller a fresh Connect is needed. This trades a
-// silently-frozen page for a loud, actionable failure.
 async function withTimeout(promise, label) {
   let timer;
   const timeout = new Promise((_, reject) => {
@@ -610,32 +1275,31 @@ async function withTimeout(promise, label) {
   }
 }
 
-// Pacing between the bulk write and reading the reply. Stress testing on a
-// real GH6 measured this directly: ~20ms let through roughly 250-650
-// requests before tripping the channel's ceiling, while ~100ms let through
-// 1000+ and took far longer to trip. 100ms is the validated,
-// better-performing setting, not a guess.
 const INTER_REQUEST_GAP_MS = 100;
 
-// Observed repeatedly in this browser tool: the stall point lands around
-// ~1024 successful halfword requests (~2048 bytes) since the last
-// connect/reconnect, fairly consistently, regardless of INTER_REQUEST_GAP_MS
-// pacing -- which points to a per-session REQUEST-COUNT ceiling rather than
-// a time-based cooldown. That matters operationally: if it's count-based,
-// waiting longer after hitting it (the exponential backoff below) is wasted
-// time, and only a fresh connection actually resets the count. Tracked here
-// so the log can warn before it happens and explain it plainly when it does.
 let requestsSinceConnect = 0;
-const APPROACHING_CEILING_WARNING_AT = 900;
+const APPROACHING_CEILING_WARNING_AT = 850;
+const DANGER_CEILING_AT = 980;
 const ESTIMATED_CEILING = 1024;
 let warnedApproachingCeiling = false;
 
 function updateReqGauge() {
-  const el = document.getElementById('reqGauge');
-  if (!el) return;
-  const near = requestsSinceConnect >= APPROACHING_CEILING_WARNING_AT;
+  const el = $('reqGauge');
+  const fill = $('reqGaugeFill');
+  if (!el || !fill) return;
   el.textContent = `Requests: ${requestsSinceConnect} / ~${ESTIMATED_CEILING}`;
-  el.style.color = near ? 'var(--warn)' : 'var(--muted)';
+  const pct = Math.min(100, Math.round((requestsSinceConnect / ESTIMATED_CEILING) * 100));
+  fill.style.width = `${pct}%`;
+  fill.classList.remove('warn', 'danger');
+  if (requestsSinceConnect >= DANGER_CEILING_AT) {
+    fill.classList.add('danger');
+    el.style.color = 'var(--err)';
+  } else if (requestsSinceConnect >= APPROACHING_CEILING_WARNING_AT) {
+    fill.classList.add('warn');
+    el.style.color = 'var(--warn)';
+  } else {
+    el.style.color = 'var(--muted)';
+  }
 }
 
 async function openDevice(device) {
@@ -652,17 +1316,11 @@ async function openDevice(device) {
   dev = device;
 }
 
-// No auto-reconnect: testing found that neither waiting nor silently
-// reopening the same USB handle actually clears whatever the camera's side
-// is doing after a stall -- only a genuine fresh Connect (often needing a
-// physical cable replug first) has been observed to recover it. So a stall
-// just force-closes the stuck device (which unsticks the hung transfer) and
-// stops; resuming is always a manual Connect click, never a retry loop.
 async function handleStall(reason) {
   const staleDev = dev;
   dev = null;
   setConnected(false);
-  try { await staleDev.close(); } catch (e) { /* expected: this is what unsticks the hung transfer */ }
+  try { if (staleDev) await staleDev.close(); } catch (e) { /* expected: unsticks hung transfer */ }
   log(`Connection dropped: ${reason}. Click Connect to reconnect -- if that doesn't work either, replug the cable first.`);
 }
 
@@ -709,63 +1367,83 @@ async function write16(va, val16) {
   checkFrame(rep, 0x08, 0x37);
 }
 
+// Listen for physical USB cable unplugging
+if (navigator.usb) {
+  navigator.usb.addEventListener('disconnect', (ev) => {
+    if (dev && ev.device === dev) {
+      dev = null;
+      setConnected(false);
+      log('USB device disconnected physically.');
+    }
+  });
+}
+
 async function connect() {
   clearErr();
-  try {
-    if (!navigator.usb) throw new Error('WebUSB is not available in this browser. Use Chrome or Edge.');
-    const device = await navigator.usb.requestDevice({ filters: [{ vendorId: VID, productId: PID }] });
-    await openDevice(device);
-    // Reset the request-count tracker on every real Connect: the evidence so
-    // far is that only a fresh requestDevice()-based connect (in practice,
-    // after replugging) actually resets whatever the camera is counting.
-    requestsSinceConnect = 0;
-    warnedApproachingCeiling = false;
-    setConnected(true);
-    updateReqGauge();
-    clearLog();
-    log(`Connected. Using endpoints out=${epOut} in=${epIn}.`);
-    log('Sanity-checking with a known address (0x11d7f0000, the "LOAD" header)...');
+  await runExclusive(async () => {
     try {
-      const v = await read16(0x11d7f0000n);
-      log(`  read 0x11d7f0000 = 0x${v.toString(16).padStart(4, '0')} ${v === 0x4f4c ? '(matches expected 0x4f4c, looks healthy)' : '(different camera/firmware than this was built against -- proceed carefully)'}`);
+      if (!navigator.usb) throw new Error('WebUSB is not available in this browser. Use Chrome or Edge.');
+      const device = await navigator.usb.requestDevice({ filters: [{ vendorId: VID, productId: PID }] });
+      await openDevice(device);
+      requestsSinceConnect = 0;
+      warnedApproachingCeiling = false;
+      setConnected(true);
+      updateReqGauge();
+      clearLog();
+      log(`Connected. Using endpoints out=${epOut} in=${epIn}.`);
+      log('Sanity-checking with a known address (0x11d7f0000, the "LOAD" header)...');
+      try {
+        const v = await read16(0x11d7f0000n);
+        log(`  read 0x11d7f0000 = 0x${v.toString(16).padStart(4, '0')} ${v === 0x4f4c ? '(matches expected 0x4f4c, looks healthy)' : '(different camera/firmware than this was built against -- proceed carefully)'}`);
+      } catch (e) {
+        log(`  sanity read failed: ${e.message} (camera may not be in service mode, or isn't a GH6)`);
+      }
     } catch (e) {
-      log(`  sanity read failed: ${e.message} (camera may not be in service mode, or isn't a GH6)`);
+      showErr(e.message || String(e));
+      setConnected(false);
     }
-  } catch (e) {
-    showErr(e.message || String(e));
-    setConnected(false);
-  }
+  });
 }
 
 async function disconnect() {
+  if (isBusy) return;
   try { if (dev) await dev.close(); } catch (e) { /* ignore */ }
   dev = null;
   setConnected(false);
   log('Disconnected.');
 }
 
-async function doRead() {
-  clearErr();
-  try {
-    requireConnected();
-    const va = parseHex($('readAddr').value, 'address');
-    const v = await read16(va);
-    log(`0x${va.toString(16)}: 0x${v.toString(16).padStart(4, '0')}`);
-  } catch (e) { showErr(e.message || String(e)); }
+function formatHalfwordDetails(v) {
+  const lo = v & 0xFF;
+  const hi = (v >> 8) & 0xFF;
+  const ch = (b) => (b >= 32 && b < 127) ? String.fromCharCode(b) : '.';
+  const leStr = ch(lo) + ch(hi);
+  const beStr = ch(hi) + ch(lo);
+  return `0x${v.toString(16).padStart(4, '0')} (${v} | LE: "${leStr}" | BE: "${beStr}")`;
 }
 
-// Shared range-reading loop used by Dump, Search, and the Diff tool: reads
-// nHalf halfwords starting at `start`. No retries of any kind -- the first
-// error (a timeout/stall, or anything else) stops the whole range read
-// immediately and reports the resume address; getting back to work after
-// that is always a manual Connect click, never an automatic loop here.
-// Returns { bytes: number[], stoppedAt: bigint (address after last byte
-// actually read), stopReason: string|null (null means it completed fully) }.
-async function readRangeBytes(start, nHalf, { progressLabel = 'bytes', progressEvery = 512 } = {}) {
+async function doRead() {
+  clearErr();
+  await runExclusive(async () => {
+    try {
+      requireConnected();
+      const va = parseHex($('readAddr').value, 'address');
+      const v = await read16(va);
+      log(`0x${va.toString(16)}: ${formatHalfwordDetails(v)}`);
+    } catch (e) { showErr(e.message || String(e)); }
+  });
+}
+
+// Shared range-reading loop with AbortSignal support
+async function readRangeBytes(start, nHalf, { progressLabel = 'bytes', progressEvery = 256, signal = null } = {}) {
   const bytes = [];
   let addr = start;
   let stopReason = null;
   for (let i = 0; i < nHalf; ) {
+    if (signal && signal.aborted) {
+      stopReason = `aborted by user at 0x${addr.toString(16)}`;
+      break;
+    }
     let v;
     try {
       v = await read16(addr);
@@ -776,14 +1454,13 @@ async function readRangeBytes(start, nHalf, { progressLabel = 'bytes', progressE
     bytes.push(v & 0xFF, (v >> 8) & 0xFF);
     addr += 2n;
     i++;
-    if (i % progressEvery === 0) log(`  ...${i * 2} / ${nHalf * 2} ${progressLabel} (0x${addr.toString(16)})`);
+    if (i % progressEvery === 0) {
+      log(`  ...${i * 2} / ${nHalf * 2} ${progressLabel} (0x${addr.toString(16)})`);
+    }
   }
   return { bytes, stoppedAt: addr, stopReason };
 }
 
-// Remembers the resume address a stopped dump/search left off at, per field
-// id, so the matching Start field can be auto-filled next time instead of
-// copy-pasting it out of the log by hand.
 const lastStopAddr = {};
 function rememberResume(fieldId, addr) {
   lastStopAddr[fieldId] = addr;
@@ -793,24 +1470,26 @@ function rememberResume(fieldId, addr) {
 
 async function doDump() {
   clearErr();
-  try {
-    requireConnected();
-    const start = parseHex($('dumpAddr').value, 'start address');
-    const lenBytes = Number(parseHex($('dumpLen').value, 'length'));
-    const nHalf = Math.min(Math.ceil(lenBytes / 2), MAX_HALFWORDS_PER_DUMP_CLICK);
-    log(`Dumping ${nHalf * 2} bytes from 0x${start.toString(16)}...`);
-    const { bytes, stoppedAt, stopReason } = await readRangeBytes(start, nHalf, { progressLabel: 'bytes dumped' });
-    if (stopReason) log(`  stopped: ${stopReason}`);
-    let text = '';
-    for (let i = 0; i < bytes.length; i += 16) {
-      const chunk = bytes.slice(i, i + 16);
-      const hexPart = chunk.map(b => b.toString(16).padStart(2, '0')).join(' ');
-      const asciiPart = chunk.map(b => (b >= 32 && b < 127) ? String.fromCharCode(b) : '.').join('');
-      text += `0x${(start + BigInt(i)).toString(16)}: ${hexPart.padEnd(47)} ${asciiPart}\n`;
-    }
-    log(text.trimEnd());
-    if (stopReason) rememberResume('dumpAddr', stoppedAt);
-  } catch (e) { showErr(e.message || String(e)); }
+  await runExclusive(async (signal) => {
+    try {
+      requireConnected();
+      const start = parseHex($('dumpAddr').value, 'start address');
+      const lenBytes = Number(parseHex($('dumpLen').value, 'length'));
+      const nHalf = Math.min(Math.ceil(lenBytes / 2), MAX_HALFWORDS_PER_DUMP_CLICK);
+      log(`Dumping ${nHalf * 2} bytes from 0x${start.toString(16)}...`);
+      const { bytes, stoppedAt, stopReason } = await readRangeBytes(start, nHalf, { progressLabel: 'bytes dumped', signal });
+      if (stopReason) log(`  stopped: ${stopReason}`);
+      let text = '';
+      for (let i = 0; i < bytes.length; i += 16) {
+        const chunk = bytes.slice(i, i + 16);
+        const hexPart = chunk.map(b => b.toString(16).padStart(2, '0')).join(' ');
+        const asciiPart = chunk.map(b => (b >= 32 && b < 127) ? String.fromCharCode(b) : '.').join('');
+        text += `0x${(start + BigInt(i)).toString(16)}: ${hexPart.padEnd(47)} ${asciiPart}\n`;
+      }
+      if (text) log(text.trimEnd());
+      if (stopReason) rememberResume('dumpAddr', stoppedAt);
+    } catch (e) { showErr(e.message || String(e)); }
+  });
 }
 
 function parsePatterns(patternField) {
@@ -830,91 +1509,92 @@ function parsePatterns(patternField) {
 
 async function doSearch() {
   clearErr();
-  try {
-    requireConnected();
-    const start = parseHex($('searchAddr').value, 'start address');
-    const lenBytes = Number(parseHex($('searchLen').value, 'length'));
-    const patterns = parsePatterns($('searchPattern').value);
+  await runExclusive(async (signal) => {
+    try {
+      requireConnected();
+      const start = parseHex($('searchAddr').value, 'start address');
+      const lenBytes = Number(parseHex($('searchLen').value, 'length'));
+      const patterns = parsePatterns($('searchPattern').value);
 
-    log(`Searching 0x${lenBytes.toString(16)} bytes from 0x${start.toString(16)} for ${patterns.length} pattern(s): ${patterns.map(p => p.hex).join(', ')}...`);
-    const nHalf = Math.ceil(lenBytes / 2);
-    const { bytes: buf, stoppedAt, stopReason } = await readRangeBytes(start, nHalf, { progressLabel: `/ ${lenBytes} bytes` });
-    if (stopReason) log(`  stopped: ${stopReason}`);
-    let anyFound = false;
-    for (const p of patterns) {
-      const found = [];
-      outer:
-      for (let i = 0; i + p.bytes.length <= buf.length; i++) {
-        for (let j = 0; j < p.bytes.length; j++) if (buf[i + j] !== p.bytes[j]) continue outer;
-        found.push(start + BigInt(i));
+      log(`Searching 0x${lenBytes.toString(16)} bytes from 0x${start.toString(16)} for ${patterns.length} pattern(s): ${patterns.map(p => p.hex).join(', ')}...`);
+      const nHalf = Math.ceil(lenBytes / 2);
+      const { bytes: buf, stoppedAt, stopReason } = await readRangeBytes(start, nHalf, { progressLabel: `/ ${lenBytes} bytes`, signal });
+      if (stopReason) log(`  stopped: ${stopReason}`);
+      let anyFound = false;
+      for (const p of patterns) {
+        const found = [];
+        outer:
+        for (let i = 0; i + p.bytes.length <= buf.length; i++) {
+          for (let j = 0; j < p.bytes.length; j++) if (buf[i + j] !== p.bytes[j]) continue outer;
+          found.push(start + BigInt(i));
+        }
+        if (found.length) {
+          anyFound = true;
+          log(`MATCH [${p.hex}] at: ${found.map(a => '0x' + a.toString(16)).join(', ')}`);
+        }
       }
-      if (found.length) {
-        anyFound = true;
-        log(`MATCH [${p.hex}] at: ${found.map(a => '0x' + a.toString(16)).join(', ')}`);
-      }
-    }
-    if (!anyFound) log('No match (any pattern) in the range actually covered.');
-    log(`Covered through 0x${stoppedAt.toString(16)} of the requested 0x${(start + BigInt(lenBytes)).toString(16)}.`);
-    if (stopReason) rememberResume('searchAddr', stoppedAt);
-  } catch (e) { showErr(e.message || String(e)); }
+      if (!anyFound) log('No match (any pattern) in the range actually covered.');
+      log(`Covered through 0x${stoppedAt.toString(16)} of the requested 0x${(start + BigInt(lenBytes)).toString(16)}.`);
+      if (stopReason) rememberResume('searchAddr', stoppedAt);
+    } catch (e) { showErr(e.message || String(e)); }
+  });
 }
 
-let diffSnapshotA = null; // { start: BigInt, bytes: number[] }
+let diffSnapshotA = null;
 
 function setDiffStatus(msg) { $('diffStatus').textContent = msg; }
 
 async function doDiffCapture(which) {
   clearErr();
-  try {
-    requireConnected();
-    const start = parseHex($('diffAddr').value, 'start address');
-    const lenBytes = Number(parseHex($('diffLen').value, 'length'));
-    const nHalf = Math.ceil(lenBytes / 2);
+  await runExclusive(async (signal) => {
+    try {
+      requireConnected();
+      const start = parseHex($('diffAddr').value, 'start address');
+      const lenBytes = Number(parseHex($('diffLen').value, 'length'));
+      const nHalf = Math.ceil(lenBytes / 2);
 
-    if (which === 'B') {
-      if (!diffSnapshotA) throw new Error('capture snapshot A first');
-      if (diffSnapshotA.start !== start) {
-        throw new Error(`start address changed since capturing A (was 0x${diffSnapshotA.start.toString(16)}) -- use the same start/length for both captures, or capture a new A`);
-      }
-    }
-
-    log(`Capturing snapshot ${which}: 0x${lenBytes.toString(16)} bytes from 0x${start.toString(16)}...`);
-    const { bytes, stoppedAt, stopReason } = await readRangeBytes(start, nHalf, { progressLabel: `/ ${lenBytes} bytes (snapshot ${which})` });
-    if (stopReason) {
-      log(`  snapshot ${which} incomplete: ${stopReason}`);
-      log(`  (only 0x${bytes.length.toString(16)} of 0x${lenBytes.toString(16)} bytes captured -- the diff below only covers that overlap)`);
-    }
-
-    if (which === 'A') {
-      diffSnapshotA = { start, bytes };
-      setDiffStatus(`Snapshot A captured: 0x${bytes.length.toString(16)} bytes from 0x${start.toString(16)}. Do something on the camera now, then Capture B & diff.`);
-      log(`Snapshot A captured (${bytes.length} bytes). Do something on the camera now (take a photo, start recording, change a setting), then click Capture B & diff.`);
-    } else {
-      const n = Math.min(diffSnapshotA.bytes.length, bytes.length);
-      const diffs = [];
-      for (let i = 0; i < n; i++) {
-        if (diffSnapshotA.bytes[i] !== bytes[i]) diffs.push(i);
-      }
-      if (diffs.length === 0) {
-        log(`No difference found in the ${n} bytes common to both snapshots.`);
-        setDiffStatus(`No difference in ${n} bytes compared. Capture a new A to try again.`);
-      } else {
-        const maxShow = 200;
-        log(`${diffs.length} byte(s) differ:`);
-        for (const i of diffs.slice(0, maxShow)) {
-          const addr = start + BigInt(i);
-          log(`  0x${addr.toString(16)}: 0x${diffSnapshotA.bytes[i].toString(16).padStart(2, '0')} -> 0x${bytes[i].toString(16).padStart(2, '0')}`);
+      if (which === 'B') {
+        if (!diffSnapshotA) throw new Error('capture snapshot A first');
+        if (diffSnapshotA.start !== start) {
+          throw new Error(`start address changed since capturing A (was 0x${diffSnapshotA.start.toString(16)}) -- use the same start/length for both captures, or capture a new A`);
         }
-        if (diffs.length > maxShow) log(`  ...and ${diffs.length - maxShow} more (see Download log for the full list).`);
-        setDiffStatus(`${diffs.length} byte(s) differed out of ${n} compared. See Output below. Capture a new A to try again.`);
       }
-    }
-  } catch (e) { showErr(e.message || String(e)); }
+
+      log(`Capturing snapshot ${which}: 0x${lenBytes.toString(16)} bytes from 0x${start.toString(16)}...`);
+      const { bytes, stopReason } = await readRangeBytes(start, nHalf, { progressLabel: `/ ${lenBytes} bytes (snapshot ${which})`, signal });
+      if (stopReason) {
+        log(`  snapshot ${which} incomplete: ${stopReason}`);
+        log(`  (only 0x${bytes.length.toString(16)} of 0x${lenBytes.toString(16)} bytes captured -- the diff below only covers that overlap)`);
+      }
+
+      if (which === 'A') {
+        diffSnapshotA = { start, bytes };
+        setDiffStatus(`Snapshot A captured: 0x${bytes.length.toString(16)} bytes from 0x${start.toString(16)}. Trigger action on camera, then Capture B & diff.`);
+        log(`Snapshot A captured (${bytes.length} bytes). Do something on the camera now, then click Capture B & diff.`);
+      } else {
+        const n = Math.min(diffSnapshotA.bytes.length, bytes.length);
+        const diffs = [];
+        for (let i = 0; i < n; i++) {
+          if (diffSnapshotA.bytes[i] !== bytes[i]) diffs.push(i);
+        }
+        if (diffs.length === 0) {
+          log(`No difference found in the ${n} bytes common to both snapshots.`);
+          setDiffStatus(`No difference in ${n} bytes compared. Capture a new A to try again.`);
+        } else {
+          const maxShow = 200;
+          log(`${diffs.length} byte(s) differ:`);
+          for (const i of diffs.slice(0, maxShow)) {
+            const addr = start + BigInt(i);
+            log(`  0x${addr.toString(16)}: 0x${diffSnapshotA.bytes[i].toString(16).padStart(2, '0')} -> 0x${bytes[i].toString(16).padStart(2, '0')}`);
+          }
+          if (diffs.length > maxShow) log(`  ...and ${diffs.length - maxShow} more (see Download log for the full list).`);
+          setDiffStatus(`${diffs.length} byte(s) differed out of ${n} compared. Capture a new A to try again.`);
+        }
+      }
+    } catch (e) { showErr(e.message || String(e)); }
+  });
 }
 
-// Shared by the single-value Write panel and the Patches panel: verifies the
-// current value matches `expect` before writing, then verifies the write by
-// reading back afterward. Throws (never writes) if either check fails.
 async function writeVerified(va, expect, next) {
   const cur = await read16(va);
   if (cur !== expect) {
@@ -935,16 +1615,28 @@ async function doWrite() {
     const va = parseHex($('writeAddr').value, 'address');
     const expect = Number(parseHex($('writeExpect').value, 'expected value'));
     const next = Number(parseHex($('writeNew').value, 'new value'));
-    if (!confirm(`Write 0x${next.toString(16)} to 0x${va.toString(16)}?\n\nThis will first verify the current value is 0x${expect.toString(16)} and abort if it isn't.`)) return;
-    const cur = await writeVerified(va, expect, next);
-    log(`0x${va.toString(16)}: 0x${cur.toString(16).padStart(4,'0')} -> 0x${next.toString(16).padStart(4,'0')} (confirmed by read-back)`);
+    if (expect < 0 || expect > 0xFFFF || next < 0 || next > 0xFFFF) {
+      throw new Error('Expected and New values must be 16-bit halfwords (0x0000 to 0xFFFF).');
+    }
+    const ok = await showConfirmModal(
+      `Write 0x${next.toString(16).padStart(4, '0')} to 0x${va.toString(16)}?\n\n` +
+      `Step 1: Read 0x${va.toString(16)} and verify it equals 0x${expect.toString(16).padStart(4, '0')}.\n` +
+      `Step 2: Write 0x${next.toString(16).padStart(4, '0')} to volatile DRAM.\n` +
+      `Step 3: Read back to confirm.`
+    );
+    if (!ok) return;
+
+    await runExclusive(async () => {
+      try {
+        const cur = await writeVerified(va, expect, next);
+        log(`0x${va.toString(16)}: 0x${cur.toString(16).padStart(4,'0')} -> 0x${next.toString(16).padStart(4,'0')} (confirmed by read-back)`);
+      } catch (e) { showErr(e.message || String(e)); }
+    });
   } catch (e) { showErr(e.message || String(e)); }
 }
 
-// ---- Patches: a named, savable list of {label, addr, expect, next} entries ----
-// applied together with the same read->verify->write->verify logic as a
-// single write, one entry at a time, stopping at the first failure.
-let currentPatches = []; // { label: string, addr: BigInt, expect: number, next: number }
+// ---- Patches ----
+let currentPatches = [];
 const PATCH_SETS_KEY = 'gh6-explorer-patch-sets';
 
 function loadPatchSets() {
@@ -954,12 +1646,12 @@ function loadPatchSets() {
     const parsed = JSON.parse(raw);
     return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
   } catch (e) {
-    return {}; // private browsing, blocked storage, or corrupt data -- just start empty
+    return {};
   }
 }
 
 function savePatchSets(sets) {
-  try { localStorage.setItem(PATCH_SETS_KEY, JSON.stringify(sets)); } catch (e) { /* best-effort only */ }
+  try { localStorage.setItem(PATCH_SETS_KEY, JSON.stringify(sets)); } catch (e) { /* best-effort */ }
 }
 
 function renderPatchList() {
@@ -977,18 +1669,21 @@ function renderPatchList() {
   currentPatches.forEach((p, i) => {
     const row = document.createElement('div');
     row.className = 'row';
-    row.style.marginBottom = '4px';
+    row.style.marginBottom = '5px';
     row.style.alignItems = 'center';
+    row.style.justifyContent = 'space-between';
+    row.style.background = 'var(--panel-alt)';
+    row.style.padding = '6px 10px';
+    row.style.borderRadius = '6px';
+    row.style.border = '1px solid var(--border-subtle)';
     const text = document.createElement('span');
-    text.style.fontFamily = 'ui-monospace, Menlo, monospace';
-    text.style.fontSize = '12.5px';
+    text.style.fontFamily = 'var(--mono)';
+    text.style.fontSize = '12px';
     text.textContent = `${i + 1}. [${p.label || 'unlabeled'}] 0x${p.addr.toString(16)}: expect 0x${p.expect.toString(16).padStart(4,'0')} -> 0x${p.next.toString(16).padStart(4,'0')}`;
     const rm = document.createElement('button');
     rm.type = 'button';
-    rm.className = 'secondary';
+    rm.className = 'secondary xs';
     rm.textContent = '×';
-    rm.style.fontSize = '12.5px';
-    rm.style.padding = '4px 8px';
     rm.addEventListener('click', () => { currentPatches.splice(i, 1); renderPatchList(); });
     row.appendChild(text);
     row.appendChild(rm);
@@ -1004,6 +1699,9 @@ function addPatchFromFields() {
     const addr = parseHex($('patchAddr').value, 'address');
     const expect = Number(parseHex($('patchExpect').value, 'expected value'));
     const next = Number(parseHex($('patchNew').value, 'new value'));
+    if (expect < 0 || expect > 0xFFFF || next < 0 || next > 0xFFFF) {
+      throw new Error('Expected and New values must be 16-bit halfwords (0x0000 to 0xFFFF).');
+    }
     currentPatches.push({ label, addr, expect, next });
     renderPatchList();
     $('patchLabel').value = ''; $('patchAddr').value = ''; $('patchExpect').value = ''; $('patchNew').value = '';
@@ -1012,18 +1710,21 @@ function addPatchFromFields() {
 
 async function doPatchCheck() {
   clearErr();
-  try { requireConnected(); } catch (e) { showErr(e.message); return; }
-  if (currentPatches.length === 0) { showErr('no patches in the list to check'); return; }
-  log(`Checking current values for ${currentPatches.length} patch(es) (read-only, nothing written)...`);
-  for (const p of currentPatches) {
-    try {
-      const cur = await read16(p.addr);
-      const match = cur === p.expect;
-      log(`  [${p.label || 'unlabeled'}] 0x${p.addr.toString(16)}: currently 0x${cur.toString(16).padStart(4,'0')} ${match ? '(matches expected -- safe to apply)' : `(does NOT match expected 0x${p.expect.toString(16).padStart(4,'0')} -- applying would abort here)`}`);
-    } catch (e) {
-      log(`  [${p.label || 'unlabeled'}] 0x${p.addr.toString(16)}: read failed -- ${e.message}`);
+  await runExclusive(async (signal) => {
+    try { requireConnected(); } catch (e) { showErr(e.message); return; }
+    if (currentPatches.length === 0) { showErr('no patches in the list to check'); return; }
+    log(`Checking current values for ${currentPatches.length} patch(es) (read-only)...`);
+    for (const p of currentPatches) {
+      if (signal.aborted) { log('Patch check aborted.'); break; }
+      try {
+        const cur = await read16(p.addr);
+        const match = cur === p.expect;
+        log(`  [${p.label || 'unlabeled'}] 0x${p.addr.toString(16)}: currently 0x${cur.toString(16).padStart(4,'0')} ${match ? '(matches expected -- safe to apply)' : `(does NOT match expected 0x${p.expect.toString(16).padStart(4,'0')} -- applying would abort here)`}`);
+      } catch (e) {
+        log(`  [${p.label || 'unlabeled'}] 0x${p.addr.toString(16)}: read failed -- ${e.message}`);
+      }
     }
-  }
+  });
 }
 
 async function doPatchApply() {
@@ -1031,22 +1732,33 @@ async function doPatchApply() {
   try { requireConnected(); } catch (e) { showErr(e.message); return; }
   if (currentPatches.length === 0) { showErr('no patches in the list to apply'); return; }
   const summary = currentPatches.map((p, i) => `${i + 1}. [${p.label || 'unlabeled'}] 0x${p.addr.toString(16)}: expect 0x${p.expect.toString(16).padStart(4,'0')} -> 0x${p.next.toString(16).padStart(4,'0')}`).join('\n');
-  if (!confirm(`Apply ${currentPatches.length} patch(es) in order?\n\n${summary}\n\nEach one verifies its expected current value first and aborts the whole batch on the first mismatch or failure.`)) return;
-  log(`Applying ${currentPatches.length} patch(es)...`);
-  let applied = 0;
-  for (const p of currentPatches) {
-    try {
-      const cur = await writeVerified(p.addr, p.expect, p.next);
-      log(`  [${p.label || 'unlabeled'}] 0x${p.addr.toString(16)}: 0x${cur.toString(16).padStart(4,'0')} -> 0x${p.next.toString(16).padStart(4,'0')} (confirmed by read-back)`);
-      applied++;
-    } catch (e) {
-      log(`  [${p.label || 'unlabeled'}] 0x${p.addr.toString(16)}: FAILED -- ${e.message}`);
-      log(`Stopped after ${applied}/${currentPatches.length} patch(es) applied.`);
-      showErr(`Patch batch stopped: ${e.message}`);
-      return;
+  const ok = await showConfirmModal(
+    `Apply ${currentPatches.length} patch(es) in order?\n\n${summary}\n\n` +
+    `Each entry verifies its expected current value first and aborts the batch on the first mismatch or failure.`
+  );
+  if (!ok) return;
+
+  await runExclusive(async (signal) => {
+    log(`Applying ${currentPatches.length} patch(es)...`);
+    let applied = 0;
+    for (const p of currentPatches) {
+      if (signal.aborted) {
+        log(`Aborted by user after ${applied}/${currentPatches.length} patch(es) applied.`);
+        return;
+      }
+      try {
+        const cur = await writeVerified(p.addr, p.expect, p.next);
+        log(`  [${p.label || 'unlabeled'}] 0x${p.addr.toString(16)}: 0x${cur.toString(16).padStart(4,'0')} -> 0x${p.next.toString(16).padStart(4,'0')} (confirmed by read-back)`);
+        applied++;
+      } catch (e) {
+        log(`  [${p.label || 'unlabeled'}] 0x${p.addr.toString(16)}: FAILED -- ${e.message}`);
+        log(`Stopped after ${applied}/${currentPatches.length} patch(es) applied.`);
+        showErr(`Patch batch stopped: ${e.message}`);
+        return;
+      }
     }
-  }
-  log(`All ${applied}/${currentPatches.length} patch(es) applied successfully.`);
+    log(`All ${applied}/${currentPatches.length} patch(es) applied successfully.`);
+  });
 }
 
 function buildPatchSetButtons() {
@@ -1063,12 +1775,10 @@ function buildPatchSetButtons() {
   row.style.color = ''; row.style.fontSize = '';
   for (const name of names) {
     const wrap = document.createElement('span');
-    wrap.style.display = 'inline-flex';
+    wrap.className = 'chip-group';
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'secondary';
-    b.style.fontSize = '12.5px';
-    b.style.padding = '6px 10px';
+    b.className = 'secondary xs';
     b.textContent = `Load "${name}" (${sets[name].length})`;
     b.addEventListener('click', () => {
       currentPatches = sets[name].map(p => ({ label: p.label, addr: BigInt(p.addr), expect: p.expect, next: p.next }));
@@ -1077,12 +1787,9 @@ function buildPatchSetButtons() {
     });
     const rm = document.createElement('button');
     rm.type = 'button';
-    rm.className = 'secondary';
+    rm.className = 'secondary xs';
     rm.textContent = '×';
     rm.title = `Delete patch set "${name}"`;
-    rm.style.fontSize = '12.5px';
-    rm.style.padding = '6px 8px';
-    rm.style.marginLeft = '-1px';
     rm.addEventListener('click', () => {
       const remaining = loadPatchSets();
       delete remaining[name];
@@ -1111,6 +1818,56 @@ function savePatchSet() {
   } catch (e) { showErr(e.message || String(e)); }
 }
 
+function exportPatchSetsFile() {
+  const sets = loadPatchSets();
+  const blob = new Blob([JSON.stringify(sets, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'gh6-explorer-patch-sets.json';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  log(`Exported ${Object.keys(sets).length} patch set(s) to gh6-explorer-patch-sets.json.`);
+}
+
+function importPatchSetsFromFile(file) {
+  clearErr();
+  file.text().then(text => {
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch (e) {
+      showErr(`"${file.name}" isn't valid JSON: ${e.message}`);
+      return;
+    }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      showErr(`"${file.name}" must be a JSON object mapping set names to patch arrays.`);
+      return;
+    }
+    const existing = loadPatchSets();
+    let count = 0;
+    for (const [k, v] of Object.entries(data)) {
+      if (Array.isArray(v) && v.every(p => p && typeof p.addr === 'string' && typeof p.expect === 'number' && typeof p.next === 'number')) {
+        existing[k] = v;
+        count++;
+      }
+    }
+    savePatchSets(existing);
+    buildPatchSetButtons();
+    log(`Imported ${count} patch set(s) from "${file.name}".`);
+  }).catch(e => showErr(`couldn't read "${file.name}": ${e.message || e}`));
+}
+
+$('importPatchSetsBtn').addEventListener('click', () => $('patchSetsFileInput').click());
+$('patchSetsFileInput').addEventListener('change', (ev) => {
+  const file = ev.target.files && ev.target.files[0];
+  ev.target.value = '';
+  if (file) importPatchSetsFromFile(file);
+});
+$('exportPatchSetsBtn').addEventListener('click', exportPatchSetsFile);
+
 renderPatchList();
 $('patchAddBtn').addEventListener('click', addPatchFromFields);
 $('patchCheckBtn').addEventListener('click', doPatchCheck);
@@ -1118,7 +1875,7 @@ $('patchApplyBtn').addEventListener('click', doPatchApply);
 $('patchClearBtn').addEventListener('click', () => { currentPatches = []; renderPatchList(); });
 $('patchSetSaveBtn').addEventListener('click', savePatchSet);
 
-$('connectBtn').addEventListener('click', connect);
+$('hudConnectBtn').addEventListener('click', connect);
 $('disconnectBtn').addEventListener('click', disconnect);
 $('readBtn').addEventListener('click', doRead);
 $('dumpBtn').addEventListener('click', doDump);
@@ -1126,28 +1883,7 @@ $('searchBtn').addEventListener('click', doSearch);
 $('diffABtn').addEventListener('click', () => doDiffCapture('A'));
 $('diffBBtn').addEventListener('click', () => doDiffCapture('B'));
 
-// Pattern-only buttons: clicking one replaces just the trailing pattern
-// token in the Search field, leaving any start/end you've already typed
-// alone.
-//
-// The built-in preset list is data, not code, and lives in three possible
-// places, tried in this order:
-//   1. presets.json next to this page (fetched once at startup). Works when
-//      the page is actually served from somewhere (http/https); Chrome's
-//      file:// security model normally blocks this when the page was just
-//      opened from local storage, so this silently does nothing there.
-//   2. The embedded <script type="application/json" id="presets-data">
-//      block near the top of this file -- the offline default, so the page
-//      still has a working preset list even as a single opened-from-disk
-//      file with nothing else alongside it.
-//   3. Import presets file, a manual file picker (works everywhere,
-//      including file://, since it's a user-initiated local file read, not
-//      a fetch) that replaces the active list with whatever JSON array you
-//      hand it.
-// All three use the same shape: an array of {"group", "label", "hex"}
-// objects. Export always writes the array that's currently active, so
-// "export, edit in any text editor, import back in" is a real add/remove
-// workflow that needs no code changes at all.
+// ---- Presets ----
 function isValidPresetArray(data) {
   return Array.isArray(data) && data.every(p => p && typeof p.label === 'string' && typeof p.hex === 'string' && typeof p.group === 'string');
 }
@@ -1160,16 +1896,13 @@ function loadEmbeddedPresets() {
     if (!isValidPresetArray(data)) throw new Error('embedded presets-data block is not an array of {group,label,hex} objects');
     return data;
   } catch (e) {
-    showErr(`Couldn't parse the embedded presets data block: ${e.message} -- built-in preset buttons will be unavailable until you Import a presets file, but everything else still works.`);
+    showErr(`Couldn't parse the embedded presets data block: ${e.message}`);
     return [];
   }
 }
 
 let builtinPresets = loadEmbeddedPresets();
 
-// Tried once at startup. Expected to silently fail (and fall back to the
-// embedded defaults above) when this page was opened as a local file rather
-// than served over http/https -- that's normal, not an error worth showing.
 async function tryFetchPresetsFile() {
   try {
     const res = await fetch('presets.json', { cache: 'no-store' });
@@ -1180,8 +1913,7 @@ async function tryFetchPresetsFile() {
     buildPresetButtons();
     log(`Loaded ${data.length} preset(s) from presets.json.`);
   } catch (e) {
-    // Normal in the common case (opened as a bare file, or no presets.json
-    // next to it) -- stays on the embedded defaults without complaint.
+    // Normal when opened as a standalone local file
   }
 }
 
@@ -1200,12 +1932,12 @@ function loadCustomPresets() {
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed.filter(p => p && typeof p.label === 'string' && typeof p.hex === 'string') : [];
   } catch (e) {
-    return []; // private browsing, blocked storage, or corrupt data -- just start empty
+    return [];
   }
 }
 
 function saveCustomPresets(list) {
-  try { localStorage.setItem(CUSTOM_PRESETS_KEY, JSON.stringify(list)); } catch (e) { /* best-effort only */ }
+  try { localStorage.setItem(CUSTOM_PRESETS_KEY, JSON.stringify(list)); } catch (e) { /* best-effort */ }
 }
 
 function buildPresetButtons() {
@@ -1214,18 +1946,12 @@ function buildPresetButtons() {
   const makeBtn = (label, hex, title) => {
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'secondary';
-    b.style.fontSize = '12.5px';
-    b.style.padding = '6px 10px';
+    b.className = 'secondary xs';
     b.textContent = label;
     if (title) b.title = title;
     b.addEventListener('click', () => applyPreset(hex));
     return b;
   };
-  // Group built-in presets by their "group" field and build one "All <group>"
-  // convenience button per group, plus a single "Everything" button spanning
-  // all of them -- purely data-driven, so adding/removing/renaming a group
-  // in presets.json (or an Imported file) needs no changes here.
   const groups = new Map();
   for (const p of builtinPresets) {
     if (!groups.has(p.group)) groups.set(p.group, []);
@@ -1244,16 +1970,13 @@ function buildPresetButtons() {
   const customPresets = loadCustomPresets();
   for (const { label, hex } of customPresets) {
     const wrap = document.createElement('span');
-    wrap.style.display = 'inline-flex';
+    wrap.className = 'chip-group';
     wrap.appendChild(makeBtn(label, hex, hex));
     const rm = document.createElement('button');
     rm.type = 'button';
-    rm.className = 'secondary';
+    rm.className = 'secondary xs';
     rm.textContent = '×';
     rm.title = `Remove custom preset "${label}"`;
-    rm.style.fontSize = '12.5px';
-    rm.style.padding = '6px 8px';
-    rm.style.marginLeft = '-1px';
     rm.addEventListener('click', () => {
       const remaining = loadCustomPresets().filter(p => !(p.label === label && p.hex === hex));
       saveCustomPresets(remaining);
@@ -1288,7 +2011,7 @@ function importPresetsFromFile(file) {
 $('importPresetsBtn').addEventListener('click', () => $('presetsFileInput').click());
 $('presetsFileInput').addEventListener('change', (ev) => {
   const file = ev.target.files && ev.target.files[0];
-  ev.target.value = ''; // allow re-importing the same filename later
+  ev.target.value = '';
   if (file) importPresetsFromFile(file);
 });
 
@@ -1312,7 +2035,7 @@ function saveCurrentAsPreset() {
     const label = ($('customPresetName').value || '').trim();
     if (!label) throw new Error('give the preset a name first');
     const hex = ($('searchPattern').value || '').trim();
-    parsePatterns(hex); // validates it's well-formed before saving
+    parsePatterns(hex);
     const existing = loadCustomPresets();
     if (existing.some(p => p.label === label)) throw new Error(`a custom preset named "${label}" already exists -- remove it first or pick a different name`);
     existing.push({ label, hex });
@@ -1325,11 +2048,30 @@ function saveCurrentAsPreset() {
 $('savePresetBtn').addEventListener('click', saveCurrentAsPreset);
 $('writeBtn').addEventListener('click', doWrite);
 
+// ---- Tab Navigation ----
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const target = btn.getAttribute('data-tab');
+    document.querySelectorAll('.tab-btn').forEach(b => {
+      const isMatch = b === btn;
+      b.classList.toggle('active', isMatch);
+      b.setAttribute('aria-selected', String(isMatch));
+    });
+    document.querySelectorAll('.tab-pane').forEach(pane => {
+      pane.classList.toggle('active', pane.id === target);
+    });
+  });
+});
+
+// ---- Console Filter, Copy, Clear & Download ----
+$('logFilterInput').addEventListener('input', renderConsole);
+$('clearFilterBtn').addEventListener('click', () => {
+  $('logFilterInput').value = '';
+  renderConsole();
+});
+$('clearOutBtn').addEventListener('click', clearLog);
+
 function selectOutputText() {
-  // Last-resort fallback: programmatic copy can be blocked on some mobile
-  // browsers for a page opened from Downloads (content:// URI, not treated
-  // as a secure/trusted origin). Selecting the text at least makes the
-  // phone's native long-press "Copy" option trivial to use instead.
   const range = document.createRange();
   range.selectNodeContents(out);
   const sel = window.getSelection();
@@ -1338,19 +2080,13 @@ function selectOutputText() {
 }
 
 async function copyOutput() {
-  const text = out.textContent;
+  const text = fullLogLines.join('\n');
   const btn = $('copyOutBtn');
-  const flash = (label) => { const original = btn.textContent; btn.textContent = label; setTimeout(() => { btn.textContent = original; }, 2000); };
-
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    try {
-      await navigator.clipboard.writeText(text);
-      flash('Copied!');
-      return;
-    } catch (e) {
-      log(`(Clipboard API copy failed: ${e.message || e} -- trying an older fallback.)`);
-    }
-  }
+  const flash = (label) => {
+    const original = btn.textContent;
+    btn.textContent = label;
+    setTimeout(() => { btn.textContent = original; }, 2000);
+  };
 
   try {
     const ta = document.createElement('textarea');
@@ -1363,19 +2099,24 @@ async function copyOutput() {
     const ok = document.execCommand('copy');
     document.body.removeChild(ta);
     if (ok) { flash('Copied!'); return; }
-    throw new Error('execCommand(copy) returned false');
-  } catch (e) {
-    log(`(execCommand copy fallback also failed: ${e.message || e}.)`);
+  } catch (e) { /* fall through */ }
+
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      flash('Copied!');
+      return;
+    } catch (e) { /* fall through */ }
   }
 
   selectOutputText();
-  flash('Selected -- use Copy');
-  showErr('Automatic copy isn\'t allowed here (common when a page is opened straight from Downloads). The output text is now selected -- long-press it and choose Copy from your phone\'s own menu.');
+  flash('Selected');
+  showErr('Automatic copy was blocked by browser permissions. The output text is now selected -- copy it manually.');
 }
 $('copyOutBtn').addEventListener('click', copyOutput);
 
 function downloadOutput() {
-  const blob = new Blob([out.textContent], { type: 'text/plain' });
+  const blob = new Blob([fullLogLines.join('\n')], { type: 'text/plain' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   const d = new Date();
