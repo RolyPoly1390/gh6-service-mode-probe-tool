@@ -139,9 +139,18 @@
     box-shadow: 0 0 0 3px var(--warn-dim);
     animation: pulse 1s infinite ease-in-out;
   }
+  .dot.armed {
+    background: var(--err);
+    box-shadow: 0 0 0 4px rgba(248, 81, 73, 0.3);
+    animation: armedPulse 0.7s infinite ease-in-out;
+  }
   @keyframes pulse {
     0%, 100% { opacity: 1; }
     50% { opacity: 0.45; }
+  }
+  @keyframes armedPulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.5; transform: scale(1.2); }
   }
 
   /* Request ceiling gauge */
@@ -205,6 +214,50 @@
     gap: 10px;
   }
   .err-box.visible { display: flex; }
+
+  /* Persistent recovery hint -- separate from the scrolling log, stays
+     visible until dismissed, so "what do I do now" never scrolls away. */
+  .hint-box {
+    border: 1px solid var(--warn);
+    background: var(--warn-dim);
+    color: #f3e3bd;
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 13px;
+    margin-bottom: 12px;
+    display: none;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .hint-box.visible { display: flex; }
+
+  /* Findings tab */
+  .finding-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--panel-alt);
+    border: 1px solid var(--border-subtle);
+    border-radius: 8px;
+    padding: 9px 11px;
+    margin-bottom: 8px;
+  }
+  .finding-main { flex: 1; min-width: 220px; }
+  .finding-addr {
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--accent);
+  }
+  .finding-addr.unmapped { color: var(--err); }
+  .finding-desc { font-size: 12.5px; color: var(--muted); margin: 2px 0 0; }
+  .finding-actions {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
 
   /* Custom confirmation dialog (replaces native confirm()) */
   .modal-backdrop {
@@ -646,6 +699,11 @@
     <button id="errDismissBtn" type="button" class="secondary xs" style="flex-shrink:0;">Dismiss</button>
   </div>
 
+  <div id="recoveryHint" class="hint-box" role="status">
+    <span id="recoveryHintText"></span>
+    <button id="recoveryHintDismissBtn" type="button" class="secondary xs" style="flex-shrink:0;">Got it</button>
+  </div>
+
   <!-- Sticky Telemetry & Concurrency HUD -->
   <div class="hud">
     <div class="hud-top">
@@ -813,6 +871,7 @@
         <button type="button" class="tab-btn active" data-tab="tab-inspect" role="tab" aria-selected="true">Inspect (Read / Dump)</button>
         <button type="button" class="tab-btn" data-tab="tab-search" role="tab" aria-selected="false">Search &amp; Diff</button>
         <button type="button" class="tab-btn write-tab" data-tab="tab-write" role="tab" aria-selected="false">Write &amp; Patches</button>
+        <button type="button" class="tab-btn" data-tab="tab-findings" role="tab" aria-selected="false">Findings</button>
       </div>
 
       <!-- TAB 1: INSPECT -->
@@ -1004,6 +1063,17 @@
           <div class="row" id="patchSetRow"></div>
         </div>
       </div>
+
+      <!-- TAB 4: FINDINGS -->
+      <div id="tab-findings" class="tab-pane">
+        <div class="panel">
+          <h2>Confirmed Landmarks</h2>
+          <p class="hint">
+            Read-only reference of addresses this project has actually confirmed on a real GH6 (see <code>docs/FINDINGS.md</code> in the repo for full writeups). "Send to&hellip;" fills the address into the matching tool and switches tabs &mdash; nothing is read or written until you click Read/Dump/Search/Write yourself.
+          </p>
+          <div id="findingsBox"></div>
+        </div>
+      </div>
     </div>
 
     <!-- Right Column: Sticky Live Output Console -->
@@ -1040,6 +1110,7 @@ const MAX_HALFWORDS_PER_DUMP_CLICK = 0x800; // 2048 halfwords = 4096 bytes, a UI
 let dev = null, epOut = 1, epIn = 2;
 let isBusy = false;
 let currentAbortController = null;
+let currentOpIsWrite = false; // true only while a confirmed write/patch-apply is actually in flight
 
 const $ = (id) => document.getElementById(id);
 const out = $('out');
@@ -1102,6 +1173,20 @@ function clearErr() {
 
 $('errDismissBtn').addEventListener('click', clearErr);
 
+// Persistent recovery hint: stays visible (unlike the scrolling log) until
+// the user dismisses it or successfully reconnects, so "what do I do now"
+// after a stall doesn't scroll out of view.
+const recoveryHintBox = $('recoveryHint');
+function showRecoveryHint(msg) {
+  $('recoveryHintText').textContent = msg;
+  recoveryHintBox.classList.add('visible');
+}
+function clearRecoveryHint() {
+  recoveryHintBox.classList.remove('visible');
+  $('recoveryHintText').textContent = '';
+}
+$('recoveryHintDismissBtn').addEventListener('click', clearRecoveryHint);
+
 // Non-blocking custom confirmation modal (replaces native confirm())
 function showConfirmModal(message) {
   return new Promise((resolve) => {
@@ -1128,12 +1213,16 @@ function showConfirmModal(message) {
 
 function syncControlStates() {
   const connected = Boolean(dev);
+  const armed = connected && isBusy && currentOpIsWrite;
   const dot = $('statusDot');
   dot.classList.toggle('ok', connected && !isBusy);
-  dot.classList.toggle('busy', connected && isBusy);
+  dot.classList.toggle('busy', connected && isBusy && !armed);
+  dot.classList.toggle('armed', armed);
 
   if (!connected) {
     $('statusText').textContent = 'Not connected';
+  } else if (armed) {
+    $('statusText').textContent = 'Armed -- writing to DRAM...';
   } else if (isBusy) {
     $('statusText').textContent = 'Busy (USB active)';
   } else {
@@ -1322,6 +1411,7 @@ async function handleStall(reason) {
   setConnected(false);
   try { if (staleDev) await staleDev.close(); } catch (e) { /* expected: unsticks hung transfer */ }
   log(`Connection dropped: ${reason}. Click Connect to reconnect -- if that doesn't work either, replug the cable first.`);
+  showRecoveryHint('Connection dropped (likely the ~1024-request ceiling). Unplug the USB cable, plug it back in, then click Connect. A camera power cycle is not needed.');
 }
 
 async function prepare(index) {
@@ -1380,6 +1470,7 @@ if (navigator.usb) {
 
 async function connect() {
   clearErr();
+  clearRecoveryHint();
   await runExclusive(async () => {
     try {
       if (!navigator.usb) throw new Error('WebUSB is not available in this browser. Use Chrome or Edge.');
@@ -1626,12 +1717,19 @@ async function doWrite() {
     );
     if (!ok) return;
 
-    await runExclusive(async () => {
-      try {
-        const cur = await writeVerified(va, expect, next);
-        log(`0x${va.toString(16)}: 0x${cur.toString(16).padStart(4,'0')} -> 0x${next.toString(16).padStart(4,'0')} (confirmed by read-back)`);
-      } catch (e) { showErr(e.message || String(e)); }
-    });
+    currentOpIsWrite = true;
+    syncControlStates();
+    try {
+      await runExclusive(async () => {
+        try {
+          const cur = await writeVerified(va, expect, next);
+          log(`0x${va.toString(16)}: 0x${cur.toString(16).padStart(4,'0')} -> 0x${next.toString(16).padStart(4,'0')} (confirmed by read-back)`);
+        } catch (e) { showErr(e.message || String(e)); }
+      });
+    } finally {
+      currentOpIsWrite = false;
+      syncControlStates();
+    }
   } catch (e) { showErr(e.message || String(e)); }
 }
 
@@ -1738,27 +1836,34 @@ async function doPatchApply() {
   );
   if (!ok) return;
 
-  await runExclusive(async (signal) => {
-    log(`Applying ${currentPatches.length} patch(es)...`);
-    let applied = 0;
-    for (const p of currentPatches) {
-      if (signal.aborted) {
-        log(`Aborted by user after ${applied}/${currentPatches.length} patch(es) applied.`);
-        return;
+  currentOpIsWrite = true;
+  syncControlStates();
+  try {
+    await runExclusive(async (signal) => {
+      log(`Applying ${currentPatches.length} patch(es)...`);
+      let applied = 0;
+      for (const p of currentPatches) {
+        if (signal.aborted) {
+          log(`Aborted by user after ${applied}/${currentPatches.length} patch(es) applied.`);
+          return;
+        }
+        try {
+          const cur = await writeVerified(p.addr, p.expect, p.next);
+          log(`  [${p.label || 'unlabeled'}] 0x${p.addr.toString(16)}: 0x${cur.toString(16).padStart(4,'0')} -> 0x${p.next.toString(16).padStart(4,'0')} (confirmed by read-back)`);
+          applied++;
+        } catch (e) {
+          log(`  [${p.label || 'unlabeled'}] 0x${p.addr.toString(16)}: FAILED -- ${e.message}`);
+          log(`Stopped after ${applied}/${currentPatches.length} patch(es) applied.`);
+          showErr(`Patch batch stopped: ${e.message}`);
+          return;
+        }
       }
-      try {
-        const cur = await writeVerified(p.addr, p.expect, p.next);
-        log(`  [${p.label || 'unlabeled'}] 0x${p.addr.toString(16)}: 0x${cur.toString(16).padStart(4,'0')} -> 0x${p.next.toString(16).padStart(4,'0')} (confirmed by read-back)`);
-        applied++;
-      } catch (e) {
-        log(`  [${p.label || 'unlabeled'}] 0x${p.addr.toString(16)}: FAILED -- ${e.message}`);
-        log(`Stopped after ${applied}/${currentPatches.length} patch(es) applied.`);
-        showErr(`Patch batch stopped: ${e.message}`);
-        return;
-      }
-    }
-    log(`All ${applied}/${currentPatches.length} patch(es) applied successfully.`);
-  });
+      log(`All ${applied}/${currentPatches.length} patch(es) applied successfully.`);
+    });
+  } finally {
+    currentOpIsWrite = false;
+    syncControlStates();
+  }
 }
 
 function buildPatchSetButtons() {
@@ -2049,19 +2154,145 @@ $('savePresetBtn').addEventListener('click', saveCurrentAsPreset);
 $('writeBtn').addEventListener('click', doWrite);
 
 // ---- Tab Navigation ----
-document.querySelectorAll('.tab-btn').forEach(btn => {
-  btn.addEventListener('click', () => {
-    const target = btn.getAttribute('data-tab');
-    document.querySelectorAll('.tab-btn').forEach(b => {
-      const isMatch = b === btn;
-      b.classList.toggle('active', isMatch);
-      b.setAttribute('aria-selected', String(isMatch));
-    });
-    document.querySelectorAll('.tab-pane').forEach(pane => {
-      pane.classList.toggle('active', pane.id === target);
-    });
+function activateTab(target) {
+  document.querySelectorAll('.tab-btn').forEach(b => {
+    const isMatch = b.getAttribute('data-tab') === target;
+    b.classList.toggle('active', isMatch);
+    b.setAttribute('aria-selected', String(isMatch));
   });
+  document.querySelectorAll('.tab-pane').forEach(pane => {
+    pane.classList.toggle('active', pane.id === target);
+  });
+}
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => activateTab(btn.getAttribute('data-tab')));
 });
+
+// ---- Findings (confirmed landmarks) ----
+// Addresses this project has actually confirmed on a real GH6 -- see
+// docs/FINDINGS.md for the full writeups. Kept as data here (not fetched)
+// so the tab works offline like everything else in this tool. "mapped"
+// entries are DRAM virtual addresses safe to drop into Read/Dump/Search;
+// "unmapped" entries are included for reference only (confirmed to read
+// back as 0xFFFF... on the GH6) so nobody re-wastes a connection on them.
+const FINDINGS = [
+  {
+    label: 'LOAD firmware-segment header',
+    addr: '0x11d7f0000',
+    mapped: true,
+    desc: 'Reads 0x4f4c ("LO") on every tested GH6. Used as the connect-time sanity check.',
+    targets: ['read', 'dump', 'search'],
+  },
+  {
+    label: 'BDF bitmap-font string/constant pool',
+    addr: '0x11da5e000',
+    mapped: true,
+    desc: 'Identified font-loader string pool (BDF keywords, printf formats, Japanese glyph labels). Bounded roughly 0x11da5e000-0x11da60000. Searched for C4K/4096x2160 strings with no match yet through 0x11da5ecd4.',
+    targets: ['dump', 'search'],
+  },
+  {
+    label: 'D03P_BASE (GH7-constant that IS mapped on GH6)',
+    addr: '0x11da00000',
+    mapped: true,
+    desc: 'The one gh7-unlocker constant that reads back as real ARM64 code on this GH6 rather than unmapped -- almost certainly a different function than in the GH7 image, equivalence unconfirmed.',
+    targets: ['read', 'dump', 'search'],
+  },
+  {
+    label: 'Bezier curve-subdivision function',
+    addr: '0x11d7f91d0',
+    mapped: true,
+    desc: "Fully disassembled: De Casteljau's algorithm. No confirmed caller found yet -- could be a lens, IBIS, or tone curve.",
+    targets: ['read', 'dump'],
+  },
+  {
+    label: 'BDF keyword-to-code lookup table',
+    addr: '0x11fb6db38',
+    mapped: true,
+    desc: '18-entry table the font tokenizer binary-searches to resolve BDF keywords to numeric type codes.',
+    targets: ['read', 'dump'],
+  },
+  {
+    label: 'DCW_FDLA table',
+    addr: '0x11f9c0000',
+    mapped: true,
+    desc: 'Page-aligned table with two self-referential pointers. Purpose not fully understood; not a name/symbol table.',
+    targets: ['read', 'dump'],
+  },
+  {
+    label: 'Write-path validation address',
+    addr: '0x11fbfbd60',
+    expect: '0x0000',
+    mapped: true,
+    desc: 'Confirmed all-zero. Used to validate OP 0x76 write + read-back (0xdead round-trip, then restored).',
+    targets: ['read', 'write'],
+  },
+  {
+    label: 'GH7 lens-signature anchor (unmapped on GH6)',
+    addr: '0x11DE142BC',
+    mapped: false,
+    desc: "Reads 0xFFFF...on this GH6. GH7-unlocker's hardcoded addresses are specific to one compiled GH7 image and don't carry over.",
+    targets: ['read'],
+  },
+  {
+    label: "GH7 CAVE_ENTRY (unmapped on GH6)",
+    addr: '0x11DDEE500',
+    mapped: false,
+    desc: 'Also unmapped on the GH6 -- listed so nobody re-checks it expecting a different result.',
+    targets: ['read'],
+  },
+];
+
+function buildFindingsList() {
+  const box = $('findingsBox');
+  if (!box) return;
+  box.innerHTML = '';
+  const fieldByTarget = { read: 'readAddr', dump: 'dumpAddr', search: 'searchAddr', write: 'writeAddr' };
+  const tabByTarget = { read: 'tab-inspect', dump: 'tab-inspect', search: 'tab-search', write: 'tab-write' };
+  const labelByTarget = { read: 'Read', dump: 'Dump', search: 'Search', write: 'Write' };
+  for (const f of FINDINGS) {
+    const row = document.createElement('div');
+    row.className = 'finding-row';
+    const main = document.createElement('div');
+    main.className = 'finding-main';
+    const addrEl = document.createElement('div');
+    addrEl.className = 'finding-addr' + (f.mapped ? '' : ' unmapped');
+    addrEl.textContent = `${f.addr}${f.mapped ? '' : '  (unmapped)'}`;
+    const titleEl = document.createElement('div');
+    titleEl.style.fontWeight = '600';
+    titleEl.style.fontSize = '13px';
+    titleEl.textContent = f.label;
+    const descEl = document.createElement('div');
+    descEl.className = 'finding-desc';
+    descEl.textContent = f.desc;
+    main.appendChild(titleEl);
+    main.appendChild(addrEl);
+    main.appendChild(descEl);
+
+    const actions = document.createElement('div');
+    actions.className = 'finding-actions';
+    for (const target of f.targets) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'secondary xs';
+      btn.textContent = `Send to ${labelByTarget[target]}`;
+      btn.addEventListener('click', () => {
+        const el = $(fieldByTarget[target]);
+        if (el) el.value = f.addr;
+        if (target === 'write' && f.expect) {
+          const expectEl = $('writeExpect');
+          if (expectEl) expectEl.value = f.expect;
+        }
+        activateTab(tabByTarget[target]);
+      });
+      actions.appendChild(btn);
+    }
+
+    row.appendChild(main);
+    row.appendChild(actions);
+    box.appendChild(row);
+  }
+}
+buildFindingsList();
 
 // ---- Console Filter, Copy, Clear & Download ----
 $('logFilterInput').addEventListener('input', renderConsole);
