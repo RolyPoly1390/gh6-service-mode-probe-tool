@@ -79,6 +79,15 @@ This is read-only by default. The two opcodes above are the only ones this page 
 send. See the in-page "Learn more" panel for the full safety notes (known-good reference
 address, why a channel sometimes stalls, and so on).
 
+## Related research
+
+[`docs/firmware-update-format.md`](docs/firmware-update-format.md) — separate, offline
+research on Panasonic's **firmware update file** format (not the live USB interface this
+tool uses): confirms the GH6 update container matches an unrelated project's G9 research,
+rules out that project's recovered key for the GH6, and documents the camera's own stock
+"ROM BACKUP" menu feature as a source of known-plaintext for a possible future key-recovery
+attempt.
+
 ## Credits
 
 This tool builds on protocol research and prior work from:
