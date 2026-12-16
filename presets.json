@@ -1,1 +1,9 @@
-[]
+[
+  {"group": "AES", "label": "AES S-box (fwd)", "hex": "637c777bf26b6fc53001672bfed7ab76"},
+  {"group": "AES", "label": "AES inv S-box", "hex": "52096ad53036a538bf40a39e81f3d7fb"},
+  {"group": "AES", "label": "Te0 T-table BE", "hex": "c66363a5f87c7c84"},
+  {"group": "AES", "label": "Te0 T-table LE", "hex": "a56363c6847c7cf8"},
+  {"group": "AES", "label": "Td0 T-table BE", "hex": "51f4a7505537a4c5"},
+  {"group": "AES", "label": "Td0 T-table LE", "hex": "50a7f451c5a43755"},
+  {"group": "AES", "label": "Rcon seq (weak)", "hex": "01020408102040801b36"}
+]
